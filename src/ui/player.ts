@@ -1,4 +1,4 @@
-import { covers, frameAt, relTime } from '../core/sync.ts'
+import { covers, frameAt, inside, relTime } from '../core/sync.ts'
 import type { Ctx, Side, Sport } from '../types.ts'
 import { drawOverlay, type OverlayOptions } from '../view/overlay.ts'
 import { drawPanel } from '../view/panel.ts'
@@ -26,7 +26,7 @@ function surface(canvas: HTMLCanvasElement): { ctx: Ctx; w: number; h: number } 
   return { ctx, w, h }
 }
 
-export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayOptions, onWhen: (role: Role, text: string) => void) {
+export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayOptions, onFrame: (role: Role, when: string, free: boolean) => void) {
   const [from, to] = sport.window
   const zero = phaseLabel(sport, sport.anchor)
   const time = $('time'), seek = $<HTMLInputElement>('seek')
@@ -88,7 +88,7 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
     if (bar) drawTimeline(bar.ctx, bar.w, bar.h, sport, ideal, self, [main, at(self)])
     seek.value = String(main)
     seek.setAttribute('aria-valuetext', Math.abs(main) < 0.005 ? zero : `${zero}の${Math.abs(main).toFixed(2)}秒${main < 0 ? '前' : '後'}`)
-    for (const s of [ideal, self]) onWhen(s.role, hold ? `${signed(at(s))}秒` : '')
+    for (const s of [ideal, self]) onFrame(s.role, hold ? `${signed(at(s))}秒` : '', inside(s.track, frame(s.role)))
     const here = hold && !away ? hold : !playing && [main, at(self)].every(v => Math.abs(v) < 1e-6) && sport.anchor
     for (const [id, button] of phases) press(button, id === here)
   }

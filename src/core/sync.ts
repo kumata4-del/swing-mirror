@@ -3,6 +3,9 @@ import type { Track } from '../types.ts'
 /** Seconds from the anchor frame to frame i. */
 export const relTime = (track: Track, anchor: number, i: number) => track.frames[i].t - track.frames[anchor].t
 
+/** Whether a frame can be the anchor. A movement needs a moment before and after it, so the first and the last cannot. */
+export const inside = (track: Track, i: number) => i > 0 && i < track.frames.length - 1
+
 /** The frame nearest to `rel` seconds from the anchor. The ends of the clip hold still. */
 export function frameAt(track: Track, anchor: number, rel: number): number {
   const { frames } = track

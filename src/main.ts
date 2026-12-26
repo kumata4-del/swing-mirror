@@ -1,5 +1,6 @@
 import { match } from './core/score.ts'
 import { mirror } from './core/landmarks.ts'
+import { inside } from './core/sync.ts'
 import { MediaError, openVideo, type FileClip } from './media/video.ts'
 import { goOffline } from './offline.ts'
 import { sports } from './sports/index.ts'
@@ -39,9 +40,11 @@ const panes = createPanes($('panes'), sport, {
   },
   onFlip: role => change(role, slot => (slot.flip = !slot.flip)),
   onAnchor: (role, by) => {
-    const at = by === 'here' ? player.frame(role) : by === 'auto' ? undefined : sides[role].analysis.phases[sport.anchor] + by
-    const last = sides[role].track.frames.length - 1, { dir } = sides[role].analysis.facing
-    change(role, slot => (slot.anchor = at === undefined ? undefined : Math.min(last, Math.max(0, at))))
+    const { track, analysis } = sides[role], { dir } = analysis.facing
+    const at = by === 'here' ? player.frame(role) : by === 'auto' ? undefined : analysis.phases[sport.anchor] + by
+    // The buttons are off there, but a press may come before they are painted.
+    if (at !== undefined && !inside(track, at)) return
+    change(role, slot => (slot.anchor = at))
     // Around the right moment the swing may turn out to go the other way.
     if (sides[role].analysis.facing.dir !== dir) change(role, () => faceSameWay(pairs.get(shown)!, role))
     if (by === 'here') player.jump(sport.anchor)
@@ -57,7 +60,7 @@ const panes = createPanes($('panes'), sport, {
     panes.progress(role, null)
   },
 })
-const player = createPlayer(sport, panes.canvases, options, panes.when)
+const player = createPlayer(sport, panes.canvases, options, panes.frame)
 const tabs = new Map([...sport.demos, { id: MINE, label: '自分の動画' }].map(({ id, label }) => [id, el('button', { type: 'button', onclick: () => open(id, true) }, label)]))
 
 function side(role: Role, { clip, flip, anchor }: Slot): Side {

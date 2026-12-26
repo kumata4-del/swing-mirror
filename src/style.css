@@ -63,6 +63,11 @@ a { color: inherit }
 .bar button { min-height: 36px; font-size: 13px; font-weight: 700 }
 .bar .quiet:first-of-type { margin-left: auto }
 .panes { position: relative; flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; gap: 2px }
+/* A row of its own above the pictures, which make room while it is there: what lies below them does not move. */
+.panes:has(> .notice:not(:empty)) { grid-template-rows: auto }
+.notice { grid-column: 1 / -1; padding: 3px var(--edge); background: var(--line); font-size: 13px; line-height: 22px; font-weight: 700 }
+/* Out of the grid, but still there for screen readers, which only read what changes inside of something they know. */
+.notice:empty { position: absolute; padding: 0 }
 .pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); overflow: hidden }
 .pane canvas { flex: 1 1 0; width: 100%; min-height: 0 }
 .pane.drop { outline: 2px solid var(--text); outline-offset: -2px }
@@ -74,10 +79,6 @@ figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(10
 .self figcaption b { color: var(--self) }
 .pane.ideal, .pane.self { color: var(--text) }
 .file { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-/* In the flow below the name and the file, so it can never lie on them. As wide as the first half of its sentence. */
-.notice { align-self: flex-start; max-width: calc(12em + 18px); margin-top: 4px; padding: 3px 8px; background: var(--text); color: var(--bg); border-radius: 4px; font-size: 13px; font-weight: 700; text-shadow: none }
-.notice:empty { display: none }
-.both .notice { position: absolute; top: 6px; left: var(--edge); max-width: none; margin: 0 }
 .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px }
 .tools button { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; font-size: 13px; font-weight: 700; background: var(--panel) }
 .tools .primary { background: var(--text) }
@@ -88,6 +89,9 @@ figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(10
 .tuning .tune { display: flex }
 .tuning .when { display: none }
 .tune button { flex: 1 1 auto; min-height: 40px; padding: 0 8px; font-size: 13px; font-weight: 700; background: var(--panel) }
+/* Its line stays when there is nothing to say, so that the picture does not jump. */
+.why { flex: 1 1 100%; min-height: 20px; padding: 0 var(--edge); font-size: 12px; line-height: 20px }
+.tune button:disabled { color: var(--dim); background: none; cursor: default }
 .busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; text-wrap: balance; background: rgb(13 17 23 / .88) }
 progress { width: min(260px, 100%); height: 6px; appearance: none; border: 0; background: var(--line) }
 progress::-webkit-progress-bar { background: var(--line) }
@@ -176,6 +180,8 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .panes { grid-area: panes; grid-template-columns: 1fr 1fr; margin-left: calc(var(--edge) - 12px) }
   figcaption { top: 48px; left: 12px; max-width: calc(100% - 24px) }
   .when { left: 12px }
+  .notice, .why { padding-left: 12px }
+  .tune button { min-height: 36px }
   .bar { grid-area: bar; flex-wrap: wrap; padding: 0 var(--edge) 0 10px }
   .bar .seg { flex: 1 1 100% }
   .bar .seg button { flex: 1 }
@@ -189,6 +195,11 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .shift { bottom: 80px; right: 264px }
   [data-view="overlay"] .pane.both { grid-row: auto; grid-column: span 2 }
   .result { display: block; max-width: 720px; margin: 0 auto }
+}
+
+/* Too low for the name of the file above the buttons for tuning. */
+@media (orientation: landscape) and (max-height: 380px) and (min-width: 560px) {
+  .tuning .file { display: none }
 }
 
 @media (min-width: 600px) and (min-height: 501px) {
@@ -223,6 +234,8 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
 /* Phones narrower than the row of controls. */
 @media (max-width: 389px) {
   .tabs button { padding: 0; font-size: 12px }
+  /* Room for the names and the buttons for tuning in two pictures above each other. */
+  .tuning .stage { min-height: 600px }
   .drive { flex-wrap: wrap }
   #speed { flex: 1 }
   #speed button { flex: 1; min-width: 36px; padding: 0 5px }

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { relTime } from '../src/core/sync.ts'
 import { batting } from '../src/sports/batting/index.ts'
 import type { Clip, Side, Track } from '../src/types.ts'
+import { createPanes } from '../src/ui/panes.ts'
 import { createPlayer } from '../src/ui/player.ts'
 import type { OverlayOptions } from '../src/view/overlay.ts'
 import { stretched, thinned } from './helpers.ts'
@@ -12,6 +13,7 @@ class Node {
   [key: string]: unknown
   clientWidth = 0
   text: unknown
+  style = {}
   append(...children: unknown[]) { this.text = children[0] }
   replaceChildren() {}
   observe() {}
@@ -29,8 +31,12 @@ Object.assign(globalThis, {
 const press = (id: string) => ($(id).onclick as () => void)()
 
 const when = { ideal: '', self: '' }
-const canvas = new Node() as unknown as HTMLCanvasElement
-const player = createPlayer(batting, { ideal: canvas, self: canvas, both: canvas }, {} as OverlayOptions, (role, text) => (when[role] = text))
+const none = () => {}
+const panes = createPanes(new Node() as unknown as HTMLElement, batting, { onFiles: none, onFlip: none, onAnchor: none, onRetake: none, onCancel: none })
+const player = createPlayer(batting, panes.canvases, {} as OverlayOptions, (role, text, free) => {
+  when[role] = text
+  panes.frame(role, text, free)
+})
 
 const side = (role: Side['role'], track: Track): Side => ({ role, track, flip: false, clip: {} as Clip, analysis: batting.analyze(track) })
 /** Both pictures as frames from contact, the way "このコマをインパクトに" counts them. */
@@ -44,6 +50,13 @@ function open(ideal: Track, self: Track) {
 function shown() {
   frames.splice(0).forEach(f => f(performance.now()))
   return [made.filter(n => n['aria-pressed'] === 'true' && batting.phases.some(p => p.label === n.text)).map(n => n.text).join(), when.ideal, when.self]
+}
+
+/** What stands in a pane: which of −1, +1 and "このコマをインパクトに" are off, and why. */
+function tune(role: Side['role'] = 'self') {
+  shown()
+  const off = ['−1コマ', '＋1コマ', 'このコマをインパクトに'].map(text => made.filter(n => n.text === text)[role === 'ideal' ? 0 : 1].disabled)
+  return [...off, made.find(n => n.id === `why-${role}`)!.textContent]
 }
 
 const [lunge] = batting.demos, ideal = lunge.ideal().track, self = lunge.self().track
@@ -130,4 +143,41 @@ test('stepping ends with the footage and turns back at once', () => {
   for (const s of [sides.ideal, sides.self]) s.analysis.phases.stance -= 20
   for (let n = 0; n < 30; n++) press('next')
   assert.equal(now()[1], -124)
+})
+
+test('the first and the last frame are not offered as contact, and every other one is taken as it is', () => {
+  const why = '最初と最後のコマは選べません', { sides, now } = open(ideal, self), last = self.frames.length - 1
+  const show = (contact?: number) => {
+    sides.self = { ...sides.self, analysis: batting.analyze(self, contact) }
+    for (const s of [sides.ideal, sides.self]) panes.show(s, false)
+    player.show(sides)
+  }
+  show()
+  player.jump('stance')
+  assert.deepEqual(tune(), [false, false, false, ''])
+  for (const [phase, key, back, end] of [['stance', 'back', 'next', -135], ['follow', 'next', 'back', 75]] as const) {
+    player.jump(phase)
+    while (now()[1] !== end) press(key)
+    assert.deepEqual(tune(), [false, false, true, why])
+    press(back)
+    assert.deepEqual(tune(), [false, false, false, ''])
+  }
+  // One frame further in, the step that would lead to the end is off as well.
+  for (const [contact, off] of [[1, [true, false, false, why]], [last - 1, [false, true, false, why]]] as const) {
+    show(contact)
+    player.jump('contact')
+    assert.deepEqual(tune(), off)
+  }
+  // A clip that starts late holds its first frame for as long as the common time is before it.
+  const late = { ...ideal, frames: ideal.frames.slice(80) }
+  sides.ideal = side('ideal', late)
+  show()
+  $('seek').value = -0.8
+  ;($('seek').oninput as () => void)()
+  assert.deepEqual([tune('ideal'), tune()], [[false, false, true, why], [false, false, false, '']])
+  sides.ideal = { ...sides.ideal, analysis: batting.analyze(late, 1) }
+  show()
+  player.jump('contact')
+  assert.deepEqual(tune('ideal'), [true, false, false, why])
+  for (let i = 1; i < last; i++) assert.equal(batting.analyze(self, i).phases.contact, i)
 })

@@ -47,16 +47,17 @@ LOOK = """canvas => {
   return { ideal, self, idealX: ix / ideal / w, selfX: sx / self / w, small }
 }"""
 
-# What the notice of a mirrored side lies on, or that it is missing or cut off.
-COVERED = """() => {
-  const seen = e => e.getClientRects().length > 0, note = [...document.querySelectorAll('.notice')].find(seen)
-  if (!note) return ['no notice']
-  const a = note.getBoundingClientRect(), p = [...document.querySelectorAll('.pane canvas')].filter(seen).map(e => e.getBoundingClientRect())
-  const over = [...document.querySelectorAll('figcaption b, .file, .when, button, label, .busy p, .time, .result')].filter(seen).filter(e => {
+# Everything the first element of that kind shares even a part of a pixel with, or that it is missing or cut off.
+COVERED = """which => {
+  const seen = e => e.getClientRects().length > 0, note = document.querySelector(which)
+  if (!seen(note) || !note.textContent) return ['not there']
+  const a = note.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect()
+  const cut = a.left < s.left || a.right > s.right || a.top < s.top || a.bottom > s.bottom || note.scrollWidth > note.clientWidth
+  const over = [...document.querySelectorAll('canvas, figcaption b, .file, .when, .why, .notice, button, label, input, .busy, .result')].filter(e => e !== note && seen(e)).filter(e => {
     const b = e.getBoundingClientRect()
-    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-  }).map(e => `${e.className || e.tagName} "${e.textContent.trim().slice(0, 16)}"`)
-  return p.some(b => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom) ? over : ['outside of the picture', ...over]
+    return b.width && b.height && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  }).map(e => `${e.tagName} ${e.className} "${e.textContent.trim().slice(0, 16)}"`)
+  return cut ? ['cut off', ...over] : over
 }"""
 
 # Resolves once the page has not scrolled for 20 frames: a finger that lets go leaves it gliding.
@@ -304,6 +305,25 @@ def play(s: Test):
             at.append(int(re.search(r"[−＋]\d+", undo.inner_text())[0].replace("−", "-").replace("＋", "+")))
             undo.click()
         s.check(f"steps from a phase go on from there: {role}", [n - at[0] for n in at] == [0, 1, -1], at)
+    # Nothing comes before the first frame or after the last, so neither can be contact. The buttons say so instead of taking the next one.
+    why = page.locator(".pane.self .why")
+    for phase, key, back, inner, step in (("構え", "back", "next", "−134", 0), ("フォロー", "next", "back", "＋74", 1)):
+        s.phase(phase)
+        # The last press comes before the button is painted as off.
+        page.evaluate("key => { for (let n = 0; n < 99; n++) document.getElementById(key).click(); document.querySelectorAll('.pane.self .tune button')[2].click() }", key)
+        s.settle()
+        covered = page.evaluate(COVERED, ".pane.self .why")
+        s.check(f"the end of the footage cannot be contact: {phase}", tune.nth(2).is_disabled() and why.inner_text() == "最初と最後のコマは選べません" and not auto.is_visible() and not covered, (why.inner_text(), covered))
+        s.fits(f"at the end of the footage: {phase}")
+        s.shot(f"end_{phase}")
+        page.click(f"#{back}")
+        s.settle()
+        s.check("one frame further in it can", tune.nth(2).is_enabled() and why.inner_text() == "")
+        tune.nth(2).click()
+        s.settle()
+        s.check("and is taken as it is, with no step left to the end", inner in auto.inner_text() and tune.nth(step).is_disabled() and why.inner_text() != "", auto.inner_text())
+        auto.click()
+    s.check("automatic after the ends", not auto.is_visible() and page.inner_text(".metrics") == numbers)
     for _ in range(3):
         page.click("#next")
     tune.nth(2).click()
@@ -406,14 +426,16 @@ def files(s: Test, videos: pathlib.Path):
     done = "() => [...document.querySelectorAll('.busy')].every(b => b.hidden) && !document.querySelector('#sets button:last-child').hidden"
     page.wait_for_function(done, timeout=150000)
     s.check("two files analysed, and the fault found", page.locator(".file").all_inner_texts() == ["ideal.mp4", "lunge.webm"] and "頭が前へ" in s.titles()[0], f"{time.monotonic() - began:.1f} s, {s.total()} {s.titles()} {page.locator('.notes li').all_inner_texts()}")
-    covered = page.evaluate(COVERED)
-    s.check("the notice of the mirrored side covers no name and no control", not covered and page.locator(".pane.self .notice").is_visible(), covered)
-    s.shot("turned")
-    page.click("[data-view=overlay]")
-    covered = page.evaluate(COVERED)
-    s.check("nor does it over both", not covered, covered)
-    s.shot("turned_overlay")
-    page.click("[data-view=side]")
+    # The notice of the mirrored side has a row of its own, whatever else is on the page.
+    for name, on, off in (("side by side", None, None), ("tuning", "#tune", "#tune"), ("overlay", "[data-view=overlay]", "[data-view=side]")):
+        if on:
+            page.click(on)
+        covered = page.evaluate(COVERED, ".notice")
+        s.check(f"the notice covers no picture, name or control: {name}", not covered and page.inner_text(".notice") == "自分は体の向きが逆だったので、左右を反転しました", covered)
+        s.shot(f"turned_{name}")
+        if off:
+            page.click(off)
+    page.locator(".notice").wait_for(state="hidden", timeout=7000)
     s.check("the athlete is mirrored to face the same way", mirrored.count() == 1 and page.locator(".pane.self .tools [aria-pressed=true]").count() == 1)
     page.keyboard.press("4")
     s.settle()
