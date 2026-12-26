@@ -149,9 +149,9 @@ test('the clip may start or end close to the swing', () => {
 test('contact moved by hand stays there, and the other phases follow', () => {
   for (const name of FIXTURES) {
     const track = read(fixture(name).raw), own = analyze(track), last = track.frames.length - 1
-    for (let k = 0; k <= last; k++) {
+    for (let k = 1; k < last; k++) {
       const a = analyze(track, k)
-      assert.equal(a.phases.contact, Math.min(last - 1, Math.max(1, k)))
+      assert.equal(a.phases.contact, k)
       assert.equal(a.auto, own.auto)
     }
     assert.deepEqual(analyze(track, own.auto), own)
@@ -159,6 +159,13 @@ test('contact moved by hand stays there, and the other phases follow', () => {
       check(name, raw => raw, { stance: 1 / 24, load: 2 / 24, stride: 1 / 24, contact: 3 / 24, follow: 1 / 24 }, ` moved by ${by}`, own.auto + by)
       assert.notDeepEqual(analyze(track, own.auto + by).values, own.values)
     }
+  }
+})
+
+test('contact set by hand is refused on the first and the last frame and outside of the clip', () => {
+  for (const name of FIXTURES) {
+    const track = read(fixture(name).raw), last = track.frames.length - 1
+    for (const k of [-Infinity, -1, 0, last, last + 1, Infinity, NaN]) assert.throws(() => batting.analyze(track, k), RangeError, `${name}: ${k}`)
   }
 })
 

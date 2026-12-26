@@ -1,6 +1,7 @@
 import { foot, other } from '../../core/body.ts'
 import { hips, mean, type XY } from '../../core/landmarks.ts'
 import { median, smooth } from '../../core/signal.ts'
+import { inside } from '../../core/sync.ts'
 import type { Facing, Frame, Track } from '../../types.ts'
 
 /** Both hands on the bat as one point. */
@@ -59,11 +60,12 @@ export function burst(track: Track, scale: number, set?: number) {
 }
 
 export function detect(track: Track, scale: number, anchor?: number): Swing & { auto: number } {
+  if (anchor !== undefined && !inside(track, anchor)) throw new RangeError(`frame ${anchor} of ${track.frames.length} cannot be the contact`)
   const { frames } = track
   const last = frames.length - 1
   const { t, up, at, dir: guess } = burst(track, scale)
   const auto = Math.min(last - 1, Math.max(1, nearest(t, at + 0.02)))
-  const contact = Math.min(last - 1, Math.max(1, anchor ?? auto))
+  const contact = anchor ?? auto
   const now = t[contact], dir = anchor === undefined ? guess : burst(track, scale, contact).dir
   const [a, b] = span(t, now - 0.1, now)
   const spread = median(frames.slice(a, b + 1).map(f => foot(f, 'left').x - foot(f, 'right').x))

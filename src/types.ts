@@ -116,7 +116,7 @@ export interface Sport {
   window: [number, number]
   /** How many times slower than life the footage plays: 1, 2, 4 or 8. */
   guessSlow(track: Track): number
-  /** Pass a frame to move the anchor by hand, any but the first and the last; the other phases follow. */
+  /** Pass a frame to move the anchor by hand, and the other phases follow. The first, the last and any outside of the clip throw a RangeError. */
   analyze(track: Track, anchor?: number): Analysis
   compare(ideal: Analysis, self: Analysis): Metric[]
   /** At most three, most important first. Metrics close to the ideal give none. */
