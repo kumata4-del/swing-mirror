@@ -1,9 +1,9 @@
 const { scope } = registration
 const files = list => new Map(Object.entries(list).map(([path, sum]) => [new URL(path, scope).href, sum]))
-const page = files({"./":"c76c43M5H1Z7/tiF5EWmXhoiZz3NXR7ADJr7zfnQqPo=","assets/index-DQEgd2qC.js":"1d70vr4qJtus9ZQf+ovOSQdHIG1ePz+LrgvbYmnaiXk=","assets/index-DSuM5hSo.css":"ere4LnyJat3zQa8HMfrzBzD2J0J3MLQ1ph5FwkJHdLc=","assets/jp-400-B1OsLY9m.woff2":"ElQ1R733YY+tejYRk/NIlhw0fjrdCs8qlCSk6h6lq88=","assets/jp-700-k6yWlnj8.woff2":"19iur+784olDMpLwsy8vmsMa3eHq+t/9hSgDxKEHim8=","assets/num-600-4X42sQQ7.woff2":"3EDy4DgCY8bltUWY0YmZEhPzAZZSQI7CEX4+e3yoUfs=","assets/reader-BgAXYuHt.js":"Bhm5RoP86pkz7t3LJ3rDISRVJHwnTRSY3UDeEJuX7V0=","assets/vision_bundle-DqY2jVGB.js":"oXUzHHJVin/nUpdPzyjne+zoPVHl5gIVWp7ZQ/qHN40=","favicon.svg":"ZrCRYe8DF9pZrP+CvTabnvmCn6uVOuWgPZRM2iiNIsc=","index.html":"c76c43M5H1Z7/tiF5EWmXhoiZz3NXR7ADJr7zfnQqPo=","licenses.txt":"PP8tH7vBpqSW5fm2R729XNhbL5O9OdHUjO2UdVA3e6g="})
+const page = files({"./":"E+Axt/y5D3A2mfgOMbzUZXh8J6kEhM4EXAiu08mz3jk=","assets/index-DGwHab8Q.js":"YXrACXeUO78ldWjlEPP5BAaQrGNNWWKpdKLVJxcLSKA=","assets/index-DSuM5hSo.css":"ere4LnyJat3zQa8HMfrzBzD2J0J3MLQ1ph5FwkJHdLc=","assets/jp-400-B1OsLY9m.woff2":"ElQ1R733YY+tejYRk/NIlhw0fjrdCs8qlCSk6h6lq88=","assets/jp-700-k6yWlnj8.woff2":"19iur+784olDMpLwsy8vmsMa3eHq+t/9hSgDxKEHim8=","assets/num-600-4X42sQQ7.woff2":"3EDy4DgCY8bltUWY0YmZEhPzAZZSQI7CEX4+e3yoUfs=","assets/reader-HqAhSB6h.js":"gYFyQv84Sa3XLP089oUGPU9GYgYiqVJsF3VsirMkc3M=","assets/vision_bundle-DqY2jVGB.js":"oXUzHHJVin/nUpdPzyjne+zoPVHl5gIVWp7ZQ/qHN40=","favicon.svg":"ZrCRYe8DF9pZrP+CvTabnvmCn6uVOuWgPZRM2iiNIsc=","index.html":"E+Axt/y5D3A2mfgOMbzUZXh8J6kEhM4EXAiu08mz3jk=","licenses.txt":"PP8tH7vBpqSW5fm2R729XNhbL5O9OdHUjO2UdVA3e6g="})
 const model = files({"mediapipe/pose_landmarker_lite.task":"WZKeHR7pUodzXd2DOxnPSsRtKbx6/du/Z1PEWWkNV0o=","mediapipe/vision_wasm_internal.js":"5/2YWOjo8iHZuW7dwR+OB38mPgt7vXnTy+iCsTQnT4w=","mediapipe/vision_wasm_internal.wasm":"alxkWEwqthx2O24gSvvbx84cr39SFhhzIryo35T2Rrw="})
 // Other sites may share this address and its caches, so the names end with the folder.
-const PAGE = 'page u3b0w8yKav72lkzpcSb8j/xMX6CCJMXhagjI/JXSrOM= ' + scope
+const PAGE = 'page ckTFhrucR9mX2wizL8XRVYnXJB574tpP9B5c91qsmLA= ' + scope
 const MODEL = 'model nNSqbsh6ZfZQTmI5mY96WqZ/IaXKc8WK4nne3KeY4zw= ' + scope
 const coming = new Map()
 

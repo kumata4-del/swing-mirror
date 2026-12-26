@@ -39,13 +39,15 @@ function speed(track: Track, origin: Analysis['body']['origin'], swing: Swing): 
 }
 
 /** What limits this footage. The two that matter most. */
-function notes(track: Track, { facing, contact }: Swing, scale: number, metres: number): string[] {
+function notes(track: Track, { facing, contact }: Swing, values: Analysis['values'], scale: number, metres: number): string[] {
   const { frames } = track
   const first = frames[0].t, hit = frames[contact].t, last = frames[frames.length - 1].t
   const f = frames[contact], a = foot(f, facing.lead), b = foot(f, other(facing.lead))
   const depth = (side: 'left' | 'right') => { const i = side === 'left' ? 27 : 28; return (f.w[i].z + f.w[i + 2].z + f.w[i + 4].z) / 3 / metres }
   const turned = Math.atan2(Math.abs(depth('left') - depth('right')), Math.abs(a.x - b.x) / scale)
   return [
+    // Real swings are read with 39 and 131 degrees at least, a catcher or a batter who only waits with less in one of the two.
+    (values.turned < 30 || values.knee < 100) && 'バットを振る動きがはっきり読み取れません。別の人や別の場面なら、「ずれを直す」で打つ瞬間を選び直してください。',
     hit - first < 0.5 && 'スイングの始まりが映っていません。構えから振り終わりまで入れると、より正確になります。',
     last - hit < 0.2 && 'スイングの終わりが映っていません。構えから振り終わりまで入れると、より正確になります。',
     !fromChest(facing) && '背中側から撮った動画です。手元が体に隠れるので、トップとグリップ軌道は目安です。',
@@ -70,15 +72,15 @@ export const batting: Sport = {
     const scale = stature(track, 'p'), metres = stature(track, 'w')
     const { auto, ...swing } = detect(track, scale, anchor)
     const { facing, stance, load, stride, contact, follow } = swing
-    const origin = ground(track, facing, scale, stance, stride, follow)
+    const origin = ground(track, facing, scale, stance, stride, follow), values = measure(track, swing, scale, metres, origin)
     return {
       facing, auto,
       step: (track.frames[track.frames.length - 1].t - track.frames[0].t) / (track.frames.length - 1),
       phases: { stance, load, stride, contact, follow },
       body: { scale, origin },
-      values: measure(track, swing, scale, metres, origin),
+      values,
       curve: speed(track, origin, swing),
-      notes: notes(track, swing, scale, metres),
+      notes: notes(track, swing, values, scale, metres),
     }
   },
   compare,

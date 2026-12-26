@@ -187,6 +187,9 @@ test('the notes say what limits the footage', () => {
   says(real[1], '背中側から', '1秒60コマ以上')
   says({ ...good, frames: good.frames.slice(48) }, 'スイングの始まり')
   says({ ...good, frames: good.frames.slice(0, 80) }, 'スイングの終わり')
+  // Nobody hits a ball without turning, or squatting like a catcher.
+  says(FAULTS.find(([cause]) => cause === 'open.turn')![2], '振る動き')
+  says(changed(f => push(f, [25], 0.25)), '振る動き')
   // The camera moved a third of a right angle around the batter.
   says(changed(f => { const c = Math.cos(40 / DEG), s = Math.sin(40 / DEG); f.w.forEach((w, i) => { const { x, z } = w; w.x = x * c - z * s; w.z = x * s + z * c; f.p[i].x = 320 + (w.x * S) / METRES }) }), '真横から')
 })

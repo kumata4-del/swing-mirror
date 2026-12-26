@@ -281,8 +281,11 @@ def play(s: Test):
     page.evaluate("() => { const s = document.getElementById('seek'); s.value = 0.3; s.dispatchEvent(new Event('input')) }")
     tune.nth(2).click()
     turned = mirrored.count()
+    s.check("a moment that is no swing is pointed out", "振る動き" in page.inner_text(".notes"))
+    s.fits("with a notice")
+    s.shot("notice")
     auto.click()
-    s.check("a batter turned by a wrong contact is turned back", (turned, mirrored.count()) == (1, 0), (turned, mirrored.count()))
+    s.check("a batter turned by a wrong contact is turned back", (turned, mirrored.count(), page.locator(".notes").count()) == (1, 0, 0), (turned, mirrored.count()))
     page.click("#tune")
 
     # A card leads to its phase.
