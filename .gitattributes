@@ -1,0 +1,4 @@
+# Every copy builds the same docs/, and sw.js holds a checksum of each published file, so git must not touch those.
+* text=auto eol=lf
+docs/** -text
+public/** -text

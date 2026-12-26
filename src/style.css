@@ -1,0 +1,227 @@
+@font-face { font-family: "SM JP"; font-weight: 400; font-display: swap; src: url(./assets/fonts/jp-400.woff2) format("woff2") }
+@font-face { font-family: "SM JP"; font-weight: 700; font-display: swap; src: url(./assets/fonts/jp-700.woff2) format("woff2") }
+@font-face { font-family: "SM Num"; font-weight: 600; font-display: swap; src: url(./assets/fonts/num-600.woff2) format("woff2") }
+
+:root {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --panel: #151b23;
+  --line: #2a323c;
+  --text: #e6edf3;
+  --dim: #8b949e;
+  --ideal: #14b8a6;
+  --self: #f97316;
+  --jp: "SM JP", "Hiragino Sans", "BIZ UDPGothic", "Noto Sans JP", sans-serif;
+  --edge: 12px;
+  --top: 48px;
+  --hit: 44px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0 }
+[hidden] { display: none !important }
+html { background: var(--bg); color: var(--text); font: 400 15px/1.65 var(--jp); -webkit-text-size-adjust: 100%; scroll-padding-top: var(--top); text-wrap: pretty }
+body { min-height: 100svh; -webkit-tap-highlight-color: transparent }
+h1, h2, h3, b { font-weight: 700 }
+ul, ol { list-style: none }
+.num { font-family: "SM Num", var(--jp); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1 }
+.ideal { color: var(--ideal) }
+.self { color: var(--self) }
+.fine { color: var(--dim); font-size: 13px }
+.row { display: flex; align-items: center; gap: 12px }
+
+button, select, .button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; min-height: var(--hit); padding: 0 12px; cursor: pointer; white-space: nowrap; touch-action: manipulation; user-select: none; -webkit-user-select: none }
+button svg { width: 22px; height: 22px; fill: currentColor; display: block }
+.primary { background: var(--text); color: var(--bg); font-weight: 700 }
+.plain, select { border: 1px solid var(--line) }
+.quiet, .seg button, .tabs button, .phases button { color: var(--dim) }
+.seg { display: flex; background: var(--panel); border-radius: 4px }
+[aria-pressed="true"] { color: var(--text) !important }
+.seg [aria-pressed="true"], .quiet[aria-pressed="true"], .tools [aria-pressed="true"] { background: var(--line) }
+a { color: inherit }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
+@media (hover: hover) {
+  .quiet:hover, .seg button:hover, .tabs button:hover, .phases button:hover { color: var(--text) }
+  .primary:hover { background: #fff }
+  .plain:hover, .metrics button:hover { background: var(--panel) }
+}
+
+/* Head */
+.top { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; height: var(--top); padding: 0 var(--edge); background: var(--bg) }
+.brand { display: flex; align-items: center; gap: 8px; font: 600 24px/1 "SM Num", var(--jp) }
+.brand svg { width: 24px; height: 24px; flex: none }
+.brand .ideal { fill: var(--ideal) }
+.brand .self { fill: var(--self) }
+.brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.tabs { display: flex; flex: 1; justify-content: space-around }
+.tabs button, .phases button { padding: 0 2px; font-size: 13px; font-weight: 700; box-shadow: inset 0 -2px transparent; border-radius: 0 }
+.tabs [aria-pressed="true"], .phases [aria-pressed="true"] { box-shadow: inset 0 -2px var(--text) }
+.private { display: none; color: var(--dim); font-size: 13px }
+
+/* Player */
+.stage { display: flex; flex-direction: column; height: calc(100svh - var(--top) - 60px); min-height: 520px }
+.bar { display: flex; align-items: center; gap: 4px; padding: 4px var(--edge) 6px }
+.bar button { min-height: 36px; font-size: 13px; font-weight: 700 }
+.bar .quiet:first-of-type { margin-left: auto }
+.panes { position: relative; flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; gap: 2px }
+.pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); overflow: hidden }
+.pane canvas { flex: 1 1 0; width: 100%; min-height: 0 }
+.pane.drop { outline: 2px solid var(--text); outline-offset: -2px }
+.pane.both { display: none }
+[data-view="overlay"] .pane { display: none }
+[data-view="overlay"] .pane.both { display: flex; grid-row: span 2 }
+figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(100% - 214px); display: flex; flex-direction: column; line-height: 1.35; pointer-events: none; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg) }
+.ideal figcaption b { color: var(--ideal) }
+.self figcaption b { color: var(--self) }
+.pane.ideal, .pane.self { color: var(--text) }
+.file { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px }
+.tools button { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; font-size: 13px; font-weight: 700; background: var(--panel) }
+.tools .primary { background: var(--text) }
+.tools svg { width: 18px; height: 18px }
+.tools [aria-pressed="true"] { box-shadow: inset 0 -2px var(--text) }
+.when { position: absolute; left: var(--edge); bottom: 8px; font-size: 20px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg) }
+.tune { display: none; flex-wrap: wrap; gap: 2px; background: var(--bg); padding-top: 2px }
+.tuning .tune { display: flex }
+.tuning .when { display: none }
+.tune button { flex: 1 1 auto; min-height: 40px; padding: 0 8px; font-size: 13px; font-weight: 700; background: var(--panel) }
+.busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; text-wrap: balance; background: rgb(13 17 23 / .88) }
+progress { width: min(260px, 100%); height: 6px; appearance: none; border: 0; background: var(--line) }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--text) }
+progress::-moz-progress-bar { background: var(--text) }
+
+.layers, .shift { inset: auto; margin: 0; padding: 8px 16px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px }
+.layers label, .shift label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px }
+.layers { position: fixed; top: calc(var(--top) + 40px); right: var(--edge) }
+input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--text) }
+.blend { display: flex; align-items: center; gap: 8px; padding: 0 var(--edge) }
+.mix { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 13px }
+.blend input[type="range"] { flex: 1; min-width: 0; height: var(--hit); accent-color: var(--text) }
+.blend button { font-size: 13px; font-weight: 700 }
+.shift { position: fixed; right: var(--edge); bottom: 230px }
+.shift label { justify-content: space-between }
+.shift input { width: 170px }
+
+/* Transport */
+.deck { padding: 0 var(--edge) }
+.phases { display: grid; grid-template-columns: repeat(5, 1fr) }
+.time { position: relative; height: 68px; cursor: ew-resize; touch-action: pan-y }
+.time canvas { width: 100%; height: 100%; display: block }
+.time input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none }
+.time:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px }
+.drive { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0 8px }
+.steps { display: flex }
+.steps button { width: var(--hit); padding: 0; display: grid; place-items: center }
+.steps #loop:not([aria-pressed="true"]) { color: var(--dim) }
+.steps #loop[aria-pressed="true"] { background: var(--panel) }
+#speed button { padding: 0 9px; font-size: 16px; min-width: 40px }
+
+/* Results */
+.result { padding: 0 var(--edge) 24px; overflow-wrap: anywhere }
+.total { display: flex; align-items: center; gap: 12px; min-height: 60px }
+.total p { font-size: 40px; margin-right: auto; white-space: nowrap }
+.total small { font-size: 15px; margin-left: 2px }
+.total h2 { margin: 0; word-break: keep-all }
+h2 { font-size: 16px; margin: 24px 0 4px }
+.notes { margin-top: 8px; font-size: 14px }
+.notes li { display: flex; gap: 10px }
+.notes b { flex: none; width: 3em }
+.advice li { display: grid; grid-template-columns: 30px minmax(0, 1fr); padding: 16px 0; border-top: 1px solid var(--line) }
+.advice li > * { grid-column: 2 }
+.advice .rank { grid-column: 1; grid-row: 1; font-size: 26px; line-height: 28px }
+.advice h3 { grid-row: 1; font-size: 18px; line-height: 28px }
+.advice dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 10px 0 14px; font-size: 14px }
+.advice dt { color: var(--dim) }
+.advice dd b { display: block }
+.advice .plain { justify-self: start; font-size: 14px; font-weight: 700 }
+.legend { display: grid; grid-template-columns: 74px 1fr 74px 60px; font-size: 13px; color: var(--dim) }
+.legend .self { grid-column: 3 }
+.legend span:nth-child(n + 2) { text-align: right }
+.metrics li { border-top: 1px solid var(--line) }
+.metrics button { width: 100%; display: grid; grid-template-columns: 74px 1fr 74px 60px; align-items: center; gap: 2px 0; padding: 10px 0; text-align: left; white-space: normal; border-radius: 0 }
+.metrics .name { grid-column: 1 / 4; font-weight: 700 }
+.metrics .name small { font-weight: 400; font-size: 13px; color: var(--dim); margin-left: 6px }
+.metrics .score { text-align: right; font-size: 22px }
+.metrics .num small { font-size: 13px; margin-left: 1px }
+.metrics button > .ideal, .metrics button > .self { font-size: 24px }
+.metrics button > .self, .metrics .diff { text-align: right }
+.metrics .diff { font-size: 18px; color: var(--dim) }
+.scale { position: relative; height: 24px; margin: 0 8px; background: linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat }
+.scale i { position: absolute; top: 3px; width: 4px; height: 18px; margin-left: -2px; background: var(--ideal) }
+.scale .self { background: var(--self) }
+.scale .span { top: 11px; height: 2px; margin: 0; background: var(--dim) }
+.parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 13px; color: var(--dim) }
+.parts .num { font-size: 16px }
+
+footer { display: flex; justify-content: space-between; gap: 16px; padding: 16px var(--edge) calc(16px + env(safe-area-inset-bottom)); font-size: 13px; color: var(--dim); border-top: 1px solid var(--line) }
+footer a { flex: none; margin-left: auto }
+.toast { position: absolute; z-index: 2; left: 50%; top: 54px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 10px 16px; background: var(--text); color: var(--bg); border-radius: 4px; font-size: 14px; font-weight: 700 }
+.toast:empty { display: none }
+dialog { margin: auto; width: min(1000px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px }
+dialog::backdrop { background: rgb(0 0 0 / .7) }
+dialog[open] { display: grid; gap: 12px }
+dialog img { width: 100%; height: auto; display: block }
+dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: #000 }
+.button { display: inline-flex; align-items: center; text-decoration: none }
+
+/* Phone held sideways: pictures on the left, everything for the thumbs on the right. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  :root { --top: 40px; --hit: 40px; --edge: max(12px, env(safe-area-inset-left)) }
+  .brand span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 20px }
+  .tabs { justify-content: flex-start; gap: 18px; margin-left: 16px }
+  .stage { display: grid; grid-template: "panes bar" auto "panes phases" 1fr "panes drive" auto "time time" auto / minmax(0, 1fr) 252px; height: calc(100svh - var(--top)); min-height: 306px }
+  .deck { display: contents }
+  .panes { grid-area: panes; grid-template-columns: 1fr 1fr; margin-left: calc(var(--edge) - 12px) }
+  figcaption { top: 48px; left: 12px; max-width: calc(100% - 24px) }
+  .when { left: 12px }
+  .bar { grid-area: bar; flex-wrap: wrap; padding: 0 var(--edge) 0 10px }
+  .bar .seg { flex: 1 1 100% }
+  .bar .seg button { flex: 1 }
+  .bar .quiet:first-of-type { margin-left: 0 }
+  .phases { grid-area: phases; grid-template-columns: repeat(3, 1fr); align-content: center; padding: 0 var(--edge) 0 10px }
+  .drive { grid-area: drive; flex-direction: column; align-items: stretch; padding: 0 var(--edge) 4px 10px; gap: 4px }
+  .steps { justify-content: space-between }
+  .time { grid-area: time; margin: 0 var(--edge); height: 62px }
+  #speed button { flex: 1 }
+  .layers { top: 90px }
+  .shift { bottom: 80px; right: 264px }
+  [data-view="overlay"] .pane.both { grid-row: auto; grid-column: span 2 }
+  .result { display: block; max-width: 720px; margin: 0 auto }
+}
+
+@media (min-width: 600px) and (min-height: 501px) {
+  .panes { grid-template-columns: 1fr 1fr }
+  [data-view="overlay"] .pane.both { grid-row: auto; grid-column: span 2 }
+  .brand span { position: static; width: auto; height: auto; overflow: visible; clip-path: none }
+  .tabs { flex: none; gap: 24px; margin-left: 24px }
+  .tabs button { font-size: 15px }
+}
+
+@media (min-width: 1096px) and (min-height: 501px) {
+  :root { --edge: 20px; --top: 56px; --hit: 40px }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; align-items: start }
+  .private { display: block; margin-left: auto }
+  footer p { display: none }
+  .stage { position: sticky; top: var(--top); height: calc(100dvh - var(--top)); min-height: 0; padding-left: var(--edge) }
+  .bar, .deck { padding-left: 0; padding-right: 0 }
+  .bar .quiet:first-of-type { margin-left: 0 }
+  .layers-open { display: none }
+  .layers { position: static; display: flex; gap: 18px; margin: 0 auto 0 16px; padding: 0; border: 0; background: none }
+  .layers label { min-height: 36px; gap: 6px }
+  .phases button { font-size: 15px }
+  .time { height: 92px }
+  .drive { padding: 8px 0 14px }
+  .steps { gap: 4px }
+  .steps button { width: 52px }
+  #speed button { padding: 0 16px }
+  .shift { bottom: 260px; right: 480px }
+  .result { padding: 0 var(--edge) 32px 28px }
+}
+
+/* Phones narrower than the row of controls. */
+@media (max-width: 389px) {
+  .tabs button { padding: 0; font-size: 12px }
+  .drive { flex-wrap: wrap }
+  #speed { flex: 1 }
+  #speed button { flex: 1; min-width: 36px; padding: 0 5px }
+}

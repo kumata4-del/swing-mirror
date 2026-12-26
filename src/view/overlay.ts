@@ -1,0 +1,168 @@
+import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
+import { COLOR, FONT } from '../theme.ts'
+import type { Ctx, Frame, Side, Sport } from '../types.ts'
+import { dots, frameOf, headLine, headRing, line, picture, place, silhouette, skeleton, stage, stroke, tall, trace, type Box, type Layers, type Shot } from './body.ts'
+
+/** Size of a label, its distance to its neighbours and the edge, and to the bodies. */
+const LABEL = { w: 68, h: 38, gap: 4, clear: 12 }
+
+export type { Layers }
+export interface OverlayOptions {
+  layers: Layers
+  /** 0 shows only the ideal, 1 only the athlete. */
+  mix: number
+  /** Moves the athlete to the right and down, in percent of the standing height. */
+  dx: number
+  dy: number
+  /** Scales the athlete around the hips. */
+  zoom: number
+}
+
+/** Both athletes in one box, equally tall and with the hips on the same point in every frame. */
+export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: number, si: number, o: OverlayOptions, sport: Sport) {
+  const [mine, theirs] = [reach(ideal, sport), reach(self, sport)]
+  const left = Math.min(mine[0], theirs[0]), right = Math.max(mine[1], theirs[1])
+  // The whole swing stands in the middle, with room for the labels on both sides.
+  const size = Math.min(0.7 * box.h, (box.w - 2 * (LABEL.gap + LABEL.w + LABEL.clear)) / (right - left))
+  const shot = (side: Side, i: number, zoom: number, dx: number, dy: number): Shot => ({
+    side, i, k: (size * zoom) / side.analysis.body.scale,
+    x: box.x + box.w / 2 - (size * (left + right)) / 2 + (size * dx) / 100,
+    y: box.y + box.h * 0.52 + (size * dy) / 100,
+    from: n => hips(side.track.frames[n]),
+  })
+  const a = shot(ideal, ii, 1, 0, 0), b = shot(self, si, o.zoom, o.dx, o.dy)
+  const shares: [Shot, number][] = [[a, Math.min(1, 2 - 2 * o.mix)], [b, Math.min(1, 2 * o.mix)]]
+  const both = Math.min(shares[0][1], shares[1][1])
+  stage(ctx, box)
+  if (o.layers.picture) pictures(ctx, box, a, b, o.mix)
+
+  const fill = (color: string, share: number) => {
+    ctx.fillStyle = color
+    ctx.globalAlpha = share * (o.layers.picture ? 0.35 : 0.75)
+    ctx.fill()
+  }
+  for (const [s, share] of shares) {
+    silhouette(ctx, s)
+    fill(COLOR[s.side.role], share)
+  }
+  ctx.save()
+  ctx.clip()
+  silhouette(ctx, a)
+  // Over teal and orange together this comes out as a plain light grey.
+  fill('#b9cbdd', both)
+  ctx.restore()
+
+  ctx.globalAlpha = 1
+  if (o.layers.headLine) headLine(ctx, box, place(a, head(frameOf(a))))
+  for (const [s, share] of shares) {
+    ctx.globalAlpha = share
+    if (o.layers.bones) skeleton(ctx, s)
+    else if (o.layers.headLine) headRing(ctx, s)
+    if (o.layers.trace) trace(ctx, s, sport)
+  }
+  ctx.globalAlpha = both
+  labels(ctx, box, a, b, sport)
+  ctx.globalAlpha = 1
+  note(ctx, box)
+  ctx.restore()
+}
+
+let spare: HTMLCanvasElement | undefined
+
+/** Mixes both pictures. The athlete's is finished on a second canvas first: a figure drawn from many shapes cannot be blended shape by shape. */
+function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
+  const { canvas } = ctx, { width, height } = canvas
+  // The canvas for Node cannot be cloned, only constructed.
+  spare ??= (canvas.cloneNode?.() ?? Reflect.construct(canvas.constructor, [width, height])) as HTMLCanvasElement
+  if (spare.width !== width || spare.height !== height) Object.assign(spare, { width, height })
+  const second = spare.getContext('2d')!
+  second.setTransform(ctx.getTransform())
+  stage(second, box)
+  picture(ctx, ideal, true)
+  picture(second, self, true)
+  second.restore()
+  ctx.save()
+  ctx.resetTransform()
+  ctx.globalAlpha = mix
+  ctx.drawImage(spare, 0, 0)
+  ctx.restore()
+}
+
+/** All frames from the first phase to the last. */
+const swing = ({ track, analysis: { phases } }: Side, sport: Sport) =>
+  track.frames.slice(phases[sport.phases[0].id], phases[sport.phases[sport.phases.length - 1].id] + 1)
+
+/** How far the body gets to the left and right of the hips during the swing, in standing heights. */
+function reach(side: Side, sport: Sport): [number, number] {
+  const { scale } = side.analysis.body
+  let left = 0, right = 0
+  for (const f of swing(side, sport)) {
+    const { x } = hips(f)
+    for (const p of f.p) {
+      left = Math.min(left, p.x - x)
+      right = Math.max(right, p.x - x)
+    }
+  }
+  return [left / scale, right / scale]
+}
+
+/** What the numbers in the labels are, at the lower edge. */
+function note(ctx: Ctx, box: Box) {
+  const text = '腰をそろえたときの差。身長を100とした%', middle = box.x + box.w / 2, foot = box.y + box.h
+  ctx.font = `400 12px ${FONT}`
+  ctx.textAlign = 'center'
+  const { width } = ctx.measureText(text)
+  ctx.fillStyle = COLOR.panel
+  ctx.fillRect(middle - width / 2 - 8, foot - 21, width + 16, 21)
+  ctx.fillStyle = COLOR.dim
+  ctx.fillText(text, middle, foot - 7)
+}
+
+/** Says how far the athlete's head, chest, traced point and front knee are from the ideal's, in percent of the standing height. */
+function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
+  // Every label has one place for the whole swing: beside both bodies, as high as its point is on average.
+  const ends = [ideal, self].map(s => reach(s.side, sport).map(r => s.x + r * tall(s)))
+  const left = Math.round(Math.max(box.x + LABEL.gap, Math.min(ends[0][0], ends[1][0]) - LABEL.clear - LABEL.w))
+  const right = Math.round(Math.min(box.x + box.w - LABEL.gap - LABEL.w, Math.max(ends[0][1], ends[1][1]) + LABEL.clear))
+
+  const { dir } = ideal.side.analysis.facing
+  const knee = (f: Frame, s: Side) => f.p[s.analysis.facing.lead === 'left' ? LM.leftKnee : LM.rightKnee]
+  const behind: [string, (f: Frame, s: Side) => XY][] = [['頭', head], ['胸', shoulders]]
+  const front: typeof behind = [[sport.traceLabel.replace(/の?軌道$/, ''), f => sport.trace(f)], ['前ひざ', knee]]
+  const moves = swing(self.side, sport)
+  const alpha = ctx.globalAlpha
+  for (const [column, points] of dir > 0 ? [[left, behind], [right, front]] as const : [[left, front], [right, behind]] as const) {
+    const onRight = column === right
+    let free = box.y + LABEL.gap
+    for (const [name, point] of points) {
+      const [from, to] = [ideal, self].map(s => place(s, point(frameOf(s), s.side)))
+      const forward = ((to.x - from.x) * dir * 100) / tall(ideal), up = ((from.y - to.y) * 100) / tall(ideal)
+      const way = Math.abs(forward) > Math.abs(up) ? (forward > 0 ? '前' : '後ろ') : up > 0 ? '上' : '下'
+      const gap = Math.max(Math.abs(forward), Math.abs(up))
+      // Fades in around 3 percent, so that a gap near the limit does not flicker.
+      const strength = Math.min(1, Math.max(0, 4 * gap - 11.6))
+      const level = self.y + (moves.reduce((sum, f) => sum + point(f, self.side).y - hips(f).y, 0) / moves.length) * self.k
+      const y = Math.round(Math.min(box.y + box.h - LABEL.gap - LABEL.h, Math.max(free, level - LABEL.h / 2)))
+      free = y + LABEL.h + LABEL.gap
+      ctx.globalAlpha = alpha * strength
+      line(ctx, [{ x: onRight ? column : column + LABEL.w, y: y + LABEL.h / 2 }, to])
+      stroke(ctx, 1, COLOR.text)
+      dots(ctx, [to], 2.5, COLOR.text)
+      ctx.fillStyle = COLOR.bg
+      ctx.fillRect(column, y, LABEL.w, LABEL.h)
+      ctx.fillStyle = COLOR.text
+      ctx.textAlign = 'left'
+      const write = (font: string, text: string, x: number, base: number) => {
+        ctx.font = font
+        const { width } = ctx.measureText(text)
+        ctx.fillText(text, onRight ? column + 5 + x : column + LABEL.w - 5 - x - width, y + base)
+        return x + width + 3
+      }
+      write(`400 12px ${FONT}`, name, 0, 14)
+      const digits: [string, string] = [`600 19px ${FONT}`, `${Math.round(gap)}%`], word: [string, string] = [`700 12px ${FONT}`, way]
+      const [first, second] = onRight ? [digits, word] : [word, digits]
+      write(...second, write(...first, 0, 32), 32)
+    }
+  }
+  ctx.globalAlpha = alpha
+}

@@ -1,0 +1,464 @@
+"""The built site in real Chrome. All three screen sizes, or some of them:
+
+    python tests/browser.py pc,tate,yoko play      python tests/browser.py pc files
+
+play: demos, player, both views, layers, mirror, hand-made sync, report. files: two uploaded videos, bad files, offline.
+--shots DIR keeps pictures to look at. Needs: pip install playwright, Google Chrome, ffmpeg, npm run build.
+"""
+import base64
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+from chrome import ROOT, VIEWS, chrome, open_page, site
+
+OVERFLOW = """() => {
+  const W = innerWidth, bad = []
+  if (document.documentElement.scrollWidth > W) bad.push(`page ${document.documentElement.scrollWidth} > ${W}`)
+  for (const e of document.querySelectorAll('body *')) {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e)
+    if (!r.width || !r.height || e.closest('svg[hidden]') || (s.position === 'absolute' && r.width <= 1)) continue
+    const name = `${e.tagName}.${e.className?.baseVal ?? e.className} "${e.textContent.trim().slice(0, 16)}"`
+    if (r.right > W + 1 || r.left < -1) bad.push(`out ${name} ${Math.round(r.left)}-${Math.round(r.right)}`)
+    if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.overflowX !== 'visible' && !e.classList.contains('file')) bad.push(`cut ${name}`)
+    if (e.matches('button, select, a.button, #layers label') && (r.height < 35.5 || r.width < 35.5)) bad.push(`small ${name} ${Math.round(r.width)}x${Math.round(r.height)}`)
+  }
+  return bad
+}"""
+
+# How much of a canvas is teal and orange, where the middle of each colour is (0 to 1 from the left), and a 24 by 24 miniature.
+# It reads a copy: reading the canvas itself would make Chrome complain and paint it without the graphics card from then on.
+LOOK = """canvas => {
+  const { width: w, height: h } = canvas, copy = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })
+  copy.drawImage(canvas, 0, 0)
+  const d = copy.getImageData(0, 0, w, h).data
+  const small = new Array(576).fill(0), cell = w * h / 576
+  let ideal = 0, self = 0, ix = 0, sx = 0
+  for (let i = 0, n = 0; i < d.length; i += 4, n++) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], x = n % w
+    small[((n / w * 24 / h) | 0) * 24 + ((x * 24 / w) | 0)] += (r + g + b) / cell
+    if (g > r + 70 && b > r + 60) { ideal++; ix += x }
+    if (r > b + 110 && r > g + 60) { self++; sx += x }
+  }
+  return { ideal, self, idealX: ix / ideal / w, selfX: sx / self / w, small }
+}"""
+
+# Files dropped on the picture of the ideal.
+DROP = """files => {
+  const dataTransfer = new DataTransfer()
+  for (const [name, data] of files) dataTransfer.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name))
+  document.querySelector('.pane.ideal canvas').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+}"""
+
+
+def same(a, b):
+    """The graphics card does not paint the same picture twice to the last bit."""
+    return max(abs(p - q) for p, q in zip(a["small"], b["small"])) < 3
+
+
+def counts(look):
+    return {k: v for k, v in look.items() if k != "small"}
+
+
+class Test:
+    def __init__(self, page, view, shots):
+        self.page, self.view, self.shots = page, view, shots
+        self.failed = []
+
+    def check(self, name, ok, detail=""):
+        print("ok  " if ok else "FAIL", name, detail if detail != "" else "")
+        if not ok:
+            self.failed.append(name)
+
+    def shot(self, name, full=False):
+        if self.shots:
+            self.page.screenshot(path=self.shots / f"{self.view}_{name}.png", full_page=full)
+
+    def fits(self, name):
+        bad = self.page.evaluate(OVERFLOW)
+        self.check(f"fits: {name}", not bad, bad[:6] if bad else "")
+
+    def settle(self):
+        """Two frames: one for the click to reach the canvas, one for it to be painted."""
+        self.page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+    def look(self, role):
+        """A batter of the demos is painted finer once he has stood still for 0.15 s."""
+        self.page.wait_for_timeout(300)
+        self.settle()
+        return self.page.locator(f"#panes .pane.{role} canvas").evaluate(LOOK)
+
+    def t(self):
+        self.settle()
+        return float(self.page.input_value("#seek"))
+
+    def phase(self, name):
+        self.page.click(f"#phases button:has-text('{name}')")
+
+    def titles(self):
+        return self.page.locator("#result h3").all_inner_texts()
+
+    def total(self):
+        return int(re.sub(r"\D", "", self.page.inner_text(".total .num")))
+
+    def scores(self):
+        return self.page.locator(".metrics .score").all_inner_texts()
+
+
+def play(s: Test):
+    page = s.page
+    page.wait_for_selector("#result h3")
+    s.settle()
+    s.check("starts playing by itself", page.get_attribute("#play", "aria-label") == "一時停止")
+
+    # Speeds, measured against the page's own clock.
+    for label, speed in (("0.1x", 0.1), ("0.25x", 0.25), ("0.5x", 0.5), ("1.0x", 1.0)):
+        page.click(f"#speed button:has-text('{label}')")
+        page.evaluate("() => { const s = document.getElementById('seek'); s.value = -0.75; s.dispatchEvent(new Event('input')) }")
+        page.click("#play")
+        moved, passed = page.evaluate("""() => new Promise(done => {
+          const seek = document.getElementById('seek'); let t0 = 0, v0 = 0
+          const step = now => { if (!t0) { t0 = now; v0 = +seek.value } else if (now - t0 > 500) return done([+seek.value - v0, (now - t0) / 1000]); requestAnimationFrame(step) }
+          requestAnimationFrame(() => requestAnimationFrame(step)) })""")
+        s.check(f"plays at {label}", abs(moved / passed - speed) < 0.12 * speed + 0.03, f"{moved / passed:.3f}")
+        page.click("#play")
+    still = s.t()
+    page.wait_for_timeout(120)
+    s.check("pause stands still", s.t() == still)
+
+    page.evaluate("() => { const s = document.getElementById('seek'); s.value = 0.36; s.dispatchEvent(new Event('input')) }")
+    page.click("#play")
+    page.wait_for_timeout(300)
+    s.check("loop starts again", s.t() < 0.3 and page.get_attribute("#play", "aria-label") == "一時停止", s.t())
+    page.click("#play")
+    page.click("#loop")
+    page.evaluate("() => { const s = document.getElementById('seek'); s.value = 0.36; s.dispatchEvent(new Event('input')) }")
+    page.click("#play")
+    page.wait_for_timeout(300)
+    s.check("without loop it stops at the end", s.t() == 0.4 and page.get_attribute("#play", "aria-label") == "再生", s.t())
+    page.click("#loop")
+    page.click("#speed button:has-text('0.25x')")
+
+    # The bar answers to a press anywhere on it.
+    box = page.locator("#time").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 4, box["y"] + box["height"] / 2)
+    s.check("press on the time bar", abs(s.t() + 0.5) < 0.02, s.t())
+
+    for name in ("構え", "トップ", "着地", "フォロー", "インパクト"):
+        s.phase(name)
+        s.settle()
+        s.check(f"jump to {name}", page.get_attribute(f"#phases button:has-text('{name}')", "aria-pressed") == "true", page.locator(".when").all_inner_texts())
+        s.shot(f"phase_{name}")
+    s.check("contact is 0.00", s.t() == 0)
+    page.click("#next")
+    one = s.t()
+    s.check("one frame on", 0 < one <= 0.05, one)
+    page.click("#back")
+    s.check("one frame back is contact again", s.t() == 0 and page.get_attribute("#phases button:has-text('インパクト')", "aria-pressed") == "true")
+    page.keyboard.press("ArrowRight")
+    s.check("right arrow steps", s.t() == one, s.t())
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    s.check("left arrow steps", abs(s.t() + one) < 0.001, s.t())
+    page.keyboard.press("4")
+    s.check("number key jumps", s.t() == 0)
+    s.phase("インパクト")
+    s.settle()
+    page.keyboard.press("Space")
+    page.wait_for_timeout(120)
+    s.check("space plays after a press with the mouse", s.t() > 0 and page.get_attribute("#play", "aria-label") == "一時停止", s.t())
+    if s.view == "tate":
+        swipe(s)
+    page.keyboard.press("4")
+    s.fits("side by side")
+
+    # The three demos: the fault each one is named after comes first.
+    first = {"体の突っ込み": ("lunge", "頭が前へ"), "ドアスイング": ("door", "遠回り"), "頭のブレ": ("bob", "頭の上下")}
+    for tab, (name, words) in first.items():
+        page.click(f"#sets button:has-text('{tab}')")
+        page.keyboard.press("4")
+        s.settle()
+        titles = s.titles()
+        s.check(f"demo {tab}", len(titles) == 3 and re.search(words, titles[0]) and 0 < s.total() < 90, f"{s.total()} {titles} {s.scores()}")
+        s.check(f"demo {tab} has no warnings", page.locator(".notes").count() == 0, page.locator(".notes li").all_inner_texts())
+        s.check(f"demo {tab} is in the address", f"demo={name}" in page.url, page.url)
+        s.fits(tab)
+        s.shot(f"demo_{tab}")
+        s.shot(f"demo_{tab}_full", full=True)
+    page.click("#sets button >> nth=0")
+    page.keyboard.press("4")
+
+    # Layers.
+    if page.is_visible(".layers-open"):
+        page.click(".layers-open")
+        s.fits("layers open")
+        s.shot("layers")
+    before = s.look("self")
+    for i, name in enumerate(("映像", "骨格", "グリップ軌道", "頭の基準線")):
+        box = page.locator("#layers input").nth(i)
+        box.uncheck()
+        off = s.look("self")
+        box.check()
+        s.check(f"layer {name}", not same(off, before) and same(s.look("self"), before))
+    if page.is_visible(".layers-open"):
+        page.keyboard.press("Escape")
+    else:
+        s.settle()
+        page.keyboard.press("Space")
+        s.check("space plays after a press on a checkbox", page.get_attribute("#play", "aria-label") == "一時停止")
+        page.keyboard.press("4")
+
+    # Mirror: the picture turns, the numbers stay.
+    numbers = page.inner_text(".metrics")
+    page.click(".pane.self .tools button >> nth=0")
+    turned = s.look("self")
+    s.check("mirror turns the picture", abs(turned["selfX"] + before["selfX"] - 1) < 0.02, f"{before['selfX']:.3f} -> {turned['selfX']:.3f}")
+    s.check("mirror leaves the numbers", page.inner_text(".metrics") == numbers)
+    s.shot("mirror")
+    page.click(".pane.self .tools button >> nth=0")
+    s.check("mirror back", same(s.look("self"), before))
+
+    # Overlay.
+    page.click("[data-view=overlay]")
+    s.fits("overlay")
+    both = s.look("both")
+    s.check("overlay shows both", both["ideal"] > 300 and both["self"] > 300, counts(both))
+    s.shot("overlay")
+    mix = page.locator(".mix input")
+    mix.fill("0")
+    only = s.look("both")
+    s.check("slider to the ideal", only["self"] < both["self"] / 4 and only["ideal"] > 300, counts(only))
+    mix.fill("1")
+    only = s.look("both")
+    s.check("slider to the athlete", only["ideal"] < both["ideal"] / 4 and only["self"] > 300, counts(only))
+    mix.fill("0.5")
+    page.click(".blend button:has-text('位置を合わせる')")
+    s.settle()
+    s.fits("shift open")
+    s.shot("shift")
+    page.locator(".shift input").nth(0).fill("10")
+    moved = s.look("both")
+    s.check("shift moves the athlete", moved["selfX"] > both["selfX"] + 0.01, f"{both['selfX']:.3f} -> {moved['selfX']:.3f}")
+    page.click(".shift button")
+    s.check("shift back", same(s.look("both"), both))
+    page.locator(".shift input").nth(0).fill("10")
+    page.keyboard.press("Escape")
+    page.click("#sets button >> nth=1")
+    page.click("#sets button >> nth=0")
+    page.keyboard.press("4")
+    s.check("a shift does not stay for another pair", same(s.look("both"), both))
+    s.check("view is in the address", "view=overlay" in page.url)
+
+    # Sync by hand.
+    page.click("#tune")
+    s.settle()
+    s.fits("tuning")
+    s.shot("tune")
+    tune = page.locator(".pane.self .tune button")
+    auto = page.locator(".pane.self .tune button:has-text('自動に戻す')")
+    s.check("nothing to undo at first", not auto.is_visible())
+    tune.nth(0).click()
+    s.check("one frame earlier", "−1コマ" in auto.inner_text(), auto.inner_text())
+    tune.nth(1).click()
+    s.check("and back", not auto.is_visible())
+    tune.nth(1).click()
+    s.check("one frame later", "＋1コマ" in auto.inner_text(), auto.inner_text())
+    auto.click()
+    s.check("automatic again", not auto.is_visible() and page.inner_text(".metrics") == numbers)
+    for _ in range(3):
+        page.click("#next")
+    tune.nth(2).click()
+    s.settle()
+    s.check("this frame becomes contact, and the numbers follow", "＋" in auto.inner_text() and s.t() == 0 and page.inner_text(".metrics") != numbers, auto.inner_text())
+    s.fits("tuned by hand")
+    s.shot("tuned")
+    # Long after the ball the hands come back, and the batter seems to face the other way.
+    mirrored = page.locator(".pane.self .tools [aria-pressed=true]")
+    page.evaluate("() => { const s = document.getElementById('seek'); s.value = 0.3; s.dispatchEvent(new Event('input')) }")
+    tune.nth(2).click()
+    turned = mirrored.count()
+    auto.click()
+    s.check("a batter turned by a wrong contact is turned back", (turned, mirrored.count()) == (1, 0), (turned, mirrored.count()))
+    page.click("#tune")
+
+    # A card leads to its phase.
+    page.keyboard.press("1")
+    page.locator("#result .advice button").first.click()
+    s.settle()
+    pressed = page.locator("#phases [aria-pressed=true]").inner_text()
+    s.check("card jumps to its phase", pressed in page.locator("#result .advice button").first.inner_text(), pressed)
+
+    report(s, "report")
+
+    if s.view == "pc":
+        for size in ((1280, 552), (1096, 700), (1024, 768), (667, 375), (412, 400), (360, 740), (320, 568)):
+            page.set_viewport_size(dict(zip(("width", "height"), size)))
+            for mode in ("overlay", "side"):
+                page.click(f"[data-view={mode}]")
+                s.settle()
+                s.fits(f"{mode} at {size[0]}x{size[1]}")
+                s.shot(f"{mode}_{size[0]}x{size[1]}")
+
+
+def swipe(s: Test):
+    """A finger that starts on the time bar: upwards it scrolls the page, sideways it moves the time."""
+    page, box = s.page, s.page.locator("#time").bounding_box()
+    x, y, send = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2, page.context.new_cdp_session(page).send
+    for name, dx, dy, playing in (("up", 0, -12, True), ("sideways", 12, 0, False)):
+        send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        for i in range(1, 9):
+            send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + i * dx, "y": y + i * dy}]})
+        send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        s.settle()
+        s.check(f"a swipe {name}", (page.get_attribute("#play", "aria-label") == "一時停止") == playing and (page.evaluate("scrollY") > 20) == playing, (page.evaluate("scrollY"), s.t()))
+        page.evaluate("scrollTo(0, 0)")
+        s.settle()
+
+
+def report(s: Test, name):
+    page = s.page
+    page.click("text=レポートを保存")
+    page.wait_for_selector("dialog img")
+    page.wait_for_function("() => document.querySelector('dialog img').complete")
+    s.fits("report dialog")
+    s.shot(name + "_dialog")
+    with page.expect_download() as info:
+        page.click("dialog a[download]")
+    data = pathlib.Path(info.value.path()).read_bytes()
+    size = struct.unpack(">II", data[16:24])
+    s.check("report is a 1600x900 PNG", data[:4] == b"\x89PNG" and size == (1600, 900) and re.fullmatch(r"swingmirror-\d{4}-\d\d-\d\d\.png", info.value.suggested_filename), (size, len(data), info.value.suggested_filename))
+    if s.shots:
+        (s.shots / f"{s.view}_{name}.png").write_bytes(data)
+    page.click("dialog button:has-text('閉じる')")
+    s.settle()
+    s.check("dialog closes", page.locator("dialog").count() == 0)
+
+
+def files(s: Test, videos: pathlib.Path):
+    page = s.page
+    page.wait_for_selector("#result h3")
+
+    bad = videos / "broken.mp4"
+    bad.write_bytes(b"this is not a video" * 50)
+    page.click("[data-view=overlay]")
+    page.set_input_files(".pane.self input[type=file]", bad)
+    failed = page.locator(".pane.self [role=alert]")
+    failed.wait_for(state="visible", timeout=20000)
+    s.check("a broken file is explained", len(failed.locator("p").inner_text()) > 8, failed.locator("p").inner_text())
+    s.fits("broken file")
+    s.shot("broken")
+    failed.locator("text=閉じる").click()
+
+    # An MP4 as the ideal, and as the athlete a WebM of somebody who stands on the other side of the plate.
+    mirrored = page.locator(".pane:not(.both) .tools [aria-pressed=true]")
+    began = time.monotonic()
+    page.set_input_files(".pane.ideal input[type=file]", videos / "ideal.mp4")
+    page.set_input_files(".pane.self input[type=file]", videos / "lunge.webm")
+    page.locator(".pane.ideal .busy").first.wait_for(state="visible")
+    s.settle()
+    s.fits("analysing")
+    s.shot("busy")
+    done = "() => [...document.querySelectorAll('.busy')].every(b => b.hidden) && !document.querySelector('#sets button:last-child').hidden"
+    page.wait_for_function(done, timeout=150000)
+    s.check("two files analysed, and the fault found", page.locator(".file").all_inner_texts() == ["ideal.mp4", "lunge.webm"] and "頭が前へ" in s.titles()[0], f"{time.monotonic() - began:.1f} s, {s.total()} {s.titles()} {page.locator('.notes li').all_inner_texts()}")
+    s.check("the athlete is mirrored to face the same way", mirrored.count() == 1 and page.locator(".pane.self .tools [aria-pressed=true]").count() == 1)
+    page.keyboard.press("4")
+    s.settle()
+    page.wait_for_timeout(300)
+    s.fits("own videos")
+    s.shot("mine")
+    s.shot("mine_full", full=True)
+    page.click("[data-view=overlay]")
+    page.wait_for_timeout(300)
+    s.shot("mine_overlay")
+    page.click("[data-view=side]")
+    report(s, "mine_report")
+
+    # Another moment of the same file, and slow motion put right by hand.
+    busy = [page.locator(f".pane.{role} .busy").first for role in ("ideal", "self")]
+    def retake(slow):
+        page.click(".pane.self .tune button:has-text('場所と速さを選び直す')")
+        page.wait_for_function("() => document.querySelector('dialog video').readyState >= 2")
+        found = page.evaluate("() => [document.querySelector('dialog video').currentTime, document.querySelector('dialog select').value]")
+        page.select_option("dialog select", slow)
+        s.fits("retake dialog")
+        s.shot("retake")
+        page.click("dialog button:has-text('ここを解析')")
+        busy[1].wait_for(state="visible")
+        return found
+    page.click("#tune")
+    tempo = page.locator(".metrics li:last-child")
+    before = tempo.inner_text()
+    # tools/make_videos.ts lets the athlete stand for 1.2 s, and the drawn swing begins 1.35 s before contact.
+    at, speed = retake("2")
+    s.check("contact and speed of the uploaded swing", abs(at - 2.55) < 0.07 and speed == "1", (at, speed))
+    page.wait_for_function(done, timeout=90000)
+    slowed = tempo.inner_text()
+    s.check("slow motion by hand changes the tempo", slowed != before, [before, slowed])
+    notes = page.locator(".notes li").all_inner_texts()
+    s.check("and is announced", any("2倍スロー" in n for n in notes), notes)
+    retake("1")
+    page.set_input_files(".pane.ideal input[type=file]", videos / "lunge.webm")
+    busy[0].wait_for(state="visible")
+    busy[0].locator("button").click()
+    s.check("a waiting analysis stops at once", not busy[0].is_visible() and busy[1].is_visible())
+    busy[1].locator("button").click()
+    s.check("analysis can be stopped", not busy[1].is_visible())
+    # Files are analysed one after the other. When this one is through, the stopped ones would be as well.
+    page.set_input_files(".pane.self input[type=file]", bad)
+    failed.wait_for(state="visible", timeout=60000)
+    s.check("a stopped analysis changes nothing", page.locator(".file").all_inner_texts() == ["ideal.mp4", "lunge.webm"] and tempo.inner_text() == slowed, page.locator(".file").all_inner_texts())
+    failed.locator("text=閉じる").click()
+    page.click("#tune")
+
+    if s.view != "pc":
+        return
+    # Offline: the page, the demos and a new analysis, all without a network.
+    page.wait_for_function("async () => (await navigator.serviceWorker.ready).active?.state === 'activated'", timeout=60000)
+    page.context.set_offline(True)
+    page.reload()
+    page.wait_for_selector("#result h3")
+    s.check("opens offline", len(s.titles()) == 3)
+    clip = base64.b64encode((videos / "lunge.webm").read_bytes()).decode()
+    page.evaluate(DROP, [["first.webm", clip], ["second.webm", clip]])
+    page.wait_for_function(done, timeout=90000)
+    s.check("analyses offline, two files dropped at once", page.locator(".file").all_inner_texts() == ["first.webm", "second.webm"] and s.titles() == [], s.titles())
+    s.check("two swings from the same side stay as filmed", mirrored.count() == 0)
+    page.context.set_offline(False)
+
+
+def main():
+    views, half = sys.argv[1].split(","), sys.argv[2]
+    shots = pathlib.Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+    assert set(views) <= set(VIEWS) and half in ("play", "files")
+    failed = 0
+    with tempfile.TemporaryDirectory() as folder:
+        videos = pathlib.Path(folder)
+        if half == "files":
+            subprocess.run(["node", str(ROOT / "tools/make_videos.ts"), str(videos)], check=True)
+        with site() as url, chrome() as browser:
+            for view in views:
+                began = time.monotonic()
+                page, trouble = open_page(browser, url, view)
+                s = Test(page, view, shots)
+                try:
+                    play(s) if half == "play" else files(s, videos)
+                except Exception as e:
+                    s.shot("stopped")
+                    s.check("runs to the end", False, e)
+                s.check("no errors, no requests to other sites", not trouble, trouble[:8] if trouble else "")
+                print(f"{view} {half}: {len(s.failed)} failed, {time.monotonic() - began:.0f} s in Chrome", flush=True)
+                failed += len(s.failed)
+                page.context.close()
+    sys.exit(bool(failed))
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()
