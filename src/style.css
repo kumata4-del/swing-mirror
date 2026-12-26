@@ -74,6 +74,10 @@ figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(10
 .self figcaption b { color: var(--self) }
 .pane.ideal, .pane.self { color: var(--text) }
 .file { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* In the flow below the name and the file, so it can never lie on them. As wide as the first half of its sentence. */
+.notice { align-self: flex-start; max-width: calc(12em + 18px); margin-top: 4px; padding: 3px 8px; background: var(--text); color: var(--bg); border-radius: 4px; font-size: 13px; font-weight: 700; text-shadow: none }
+.notice:empty { display: none }
+.both .notice { position: absolute; top: 6px; left: var(--edge); max-width: none; margin: 0 }
 .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px }
 .tools button { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; font-size: 13px; font-weight: 700; background: var(--panel) }
 .tools .primary { background: var(--text) }
@@ -155,8 +159,6 @@ h2 { font-size: 16px; margin: 24px 0 4px }
 
 footer { display: flex; justify-content: space-between; gap: 16px; padding: 16px var(--edge) calc(16px + env(safe-area-inset-bottom)); font-size: 13px; color: var(--dim); border-top: 1px solid var(--line) }
 footer a { flex: none; margin-left: auto }
-.toast { position: absolute; z-index: 2; left: 50%; top: 54px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 10px 16px; background: var(--text); color: var(--bg); border-radius: 4px; font-size: 14px; font-weight: 700 }
-.toast:empty { display: none }
 dialog { margin: auto; width: min(1000px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px }
 dialog::backdrop { background: rgb(0 0 0 / .7) }
 dialog[open] { display: grid; gap: 12px }

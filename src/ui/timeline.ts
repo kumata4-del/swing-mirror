@@ -7,7 +7,7 @@ const TAG = 17
 const SCALE = 15
 
 /** Speed of the traced point, the ideal upwards and the athlete downwards from one line, so that the two swings mirror each other. */
-export function drawTimeline(ctx: Ctx, w: number, h: number, sport: Sport, ideal: Side, self: Side, t: number, hold: string | null): void {
+export function drawTimeline(ctx: Ctx, w: number, h: number, sport: Sport, ideal: Side, self: Side, times: [number, number]): void {
   const [from, to] = sport.window
   const x = (rel: number) => ((rel - from) / (to - from)) * w
   const middle = Math.round(TAG + (h - TAG - SCALE) / 2)
@@ -50,7 +50,6 @@ export function drawTimeline(ctx: Ctx, w: number, h: number, sport: Sport, ideal
   ctx.fillRect(Math.round(x(0)), TAG, 1, reach * 2)
   ctx.globalAlpha = 1
 
-  const times = [ideal, self].map(s => (hold ? relTime(s.track, s.analysis.phases[sport.anchor], s.analysis.phases[hold]) : t))
   const [a, b] = times.map(v => Math.min(w - 1, Math.max(1, x(v))))
   ctx.strokeStyle = COLOR.text
   ctx.lineWidth = 2

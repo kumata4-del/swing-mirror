@@ -40,6 +40,8 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
   let playing = false
   /** While a phase is held, each side shows its own moment of that phase instead of the common time. */
   let hold: string | null = null
+  /** Steps taken since. Each side goes on from its own moment, counted in frames, so that none can turn around or stand still. */
+  let away = 0
   let last = 0
   let queued = 0
   /** What the pictures show, and whether something other than the time has changed since they were painted. */
@@ -49,14 +51,24 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
   let seen = true
 
   const anchor = (s: Side) => s.analysis.phases[sport.anchor]
-  const frame = (role: Role) => (hold ? sides[role].analysis.phases[hold] : frameAt(sides[role].track, anchor(sides[role]), t))
+  /** One frame of the slower footage, so that every press moves both pictures. */
+  const size = () => Math.max(sides.ideal.analysis.step, sides.self.analysis.step)
+  /** The frame of a held side. Past the ends of the footage there is none. */
+  const held = (s: Side) => s.analysis.phases[hold!] + Math.round((away * size()) / s.analysis.step)
+  const covered = (s: Side) => (hold ? held(s) in s.track.frames : covers(s.track, anchor(s), t))
+  const frame = (role: Role) => {
+    const s = sides[role]
+    return hold ? Math.min(s.track.frames.length - 1, Math.max(0, held(s))) : frameAt(s.track, anchor(s), t)
+  }
+  const at = (s: Side) => (hold ? relTime(s.track, anchor(s), frame(s.role)) : t)
+  const within = (rel: number) => Math.min(to, Math.max(from, rel))
 
-  function pictures(shown: (s: Side) => boolean) {
+  function pictures() {
     const { ideal, self } = sides
     if (view === 'side') {
       for (const s of [ideal, self]) {
         const c = surface(surfaces[s.role])
-        if (c) drawPanel(c.ctx, { x: 0, y: 0, w: c.w, h: c.h }, s, frame(s.role), options.layers, sport, shown(s))
+        if (c) drawPanel(c.ctx, { x: 0, y: 0, w: c.w, h: c.h }, s, frame(s.role), options.layers, sport, covered(s))
       }
     } else {
       const c = surface(surfaces.both)
@@ -66,18 +78,18 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
 
   function paint() {
     const { ideal, self } = sides
-    const shown = (s: Side) => hold !== null || covers(s.track, anchor(s), t)
-    const now = [ideal, self].map(s => `${frame(s.role)} ${shown(s)}`).join()
+    const now = [ideal, self].map(s => `${frame(s.role)} ${covered(s)}`).join()
     // Played slowly, the same frames stay on for several refreshes of the screen.
-    if (seen && (stale || now !== painted)) pictures(shown)
+    if (seen && (stale || now !== painted)) pictures()
     painted = now
     stale = false
     const bar = surface(time.querySelector('canvas')!)
-    if (bar) drawTimeline(bar.ctx, bar.w, bar.h, sport, ideal, self, t, hold)
-    seek.value = String(t)
-    seek.setAttribute('aria-valuetext', Math.abs(t) < 0.005 ? zero : `${zero}の${Math.abs(t).toFixed(2)}秒${t < 0 ? '前' : '後'}`)
-    for (const s of [ideal, self]) onWhen(s.role, hold && hold !== sport.anchor ? `${signed(relTime(s.track, anchor(s), frame(s.role)))}秒` : '')
-    const here = hold ?? (Math.abs(t) < 1e-6 && !playing ? sport.anchor : null)
+    const main = at(ideal)
+    if (bar) drawTimeline(bar.ctx, bar.w, bar.h, sport, ideal, self, [main, at(self)])
+    seek.value = String(main)
+    seek.setAttribute('aria-valuetext', Math.abs(main) < 0.005 ? zero : `${zero}の${Math.abs(main).toFixed(2)}秒${main < 0 ? '前' : '後'}`)
+    for (const s of [ideal, self]) onWhen(s.role, hold ? `${signed(at(s))}秒` : '')
+    const here = hold && !away ? hold : !playing && [main, at(self)].every(v => Math.abs(v) < 1e-6) && sport.anchor
     for (const [id, button] of phases) press(button, id === here)
   }
 
@@ -105,6 +117,8 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
     $('play').replaceChildren(icon(on ? 'pause' : 'play'))
     $('play').setAttribute('aria-label', on ? '一時停止' : '再生')
     if (!on) return request()
+    // The common time goes on from what the ideal shows.
+    t = within(at(sides.ideal))
     hold = null
     if (t >= to - 1e-6) t = from
     last = performance.now()
@@ -119,20 +133,24 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
   function go(rel: number) {
     setPlaying(false)
     hold = null
-    t = Math.min(to, Math.max(from, rel))
+    t = within(rel)
   }
 
-  /** One frame of the slower footage, so that every press moves both pictures. Steps always land on 0.00. */
+  /** In the common time steps always land on 0.00. */
   function step(count: number) {
-    const gap = (s: Side) => (s.track.frames[s.track.frames.length - 1].t - s.track.frames[0].t) / (s.track.frames.length - 1)
-    const size = Math.max(gap(sides.ideal), gap(sides.self))
-    go((Math.round(t / size) + count) * size)
+    if (!hold) return go((Math.round(t / size()) + count) * size())
+    const any = () => covered(sides.ideal) || covered(sides.self), before = any()
+    away += count
+    // Not further than the footage. A contact moved by hand may have left it already, and then every way leads back.
+    if (before && !any()) away -= count
+    request()
   }
 
   function jump(id: string) {
-    go(relTime(sides.ideal.track, anchor(sides.ideal), sides.ideal.analysis.phases[id]))
-    if (id === sport.anchor) t = 0
-    else hold = id
+    go(0)
+    if (id === sport.anchor) return
+    hold = id
+    away = 0
   }
 
   $('phases').append(...phases.values())

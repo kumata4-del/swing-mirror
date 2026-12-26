@@ -26,6 +26,8 @@ const options: OverlayOptions = { layers: { picture: true, bones: true, trace: t
 const pairs = new Map<string, Pair>()
 let shown = ''
 let sides: Sides
+/** The side that was mirrored without being asked, until the page shows it. */
+let turned: Role | null = null
 let metrics: Metric[]
 let advice: Advice[]
 
@@ -69,8 +71,8 @@ function refresh() {
   sides = { ideal: side('ideal', pair.ideal), self: side('self', pair.self) }
   metrics = sport.compare(sides.ideal.analysis, sides.self.analysis)
   advice = sport.advise(metrics)
-  panes.show(sides.ideal)
-  panes.show(sides.self)
+  for (const s of [sides.ideal, sides.self]) panes.show(s, s.role === turned)
+  turned = null
   player.show(sides)
   renderResults($('result'), sport, sides, metrics, advice, look, report)
 }
@@ -88,7 +90,7 @@ function faceSameWay(pair: Pair, role: Role) {
   if (other.flip) other.flip = false
   else {
     pair[role].flip = !pair[role].flip
-    toast('体の向きが逆だったので、左右を反転しました')
+    turned = role
   }
 }
 
@@ -177,13 +179,6 @@ function setView(view: View) {
 function tune(on: boolean) {
   document.body.classList.toggle('tuning', on)
   press($('tune'), on)
-}
-
-let toastTimer = 0
-function toast(text: string) {
-  $('toast').textContent = text
-  clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => ($('toast').textContent = ''), 5000)
 }
 
 $('layers').append(...layerControls(options, sport.traceLabel, player.paint))

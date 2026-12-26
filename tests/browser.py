@@ -47,6 +47,29 @@ LOOK = """canvas => {
   return { ideal, self, idealX: ix / ideal / w, selfX: sx / self / w, small }
 }"""
 
+# What the notice of a mirrored side lies on, or that it is missing or cut off.
+COVERED = """() => {
+  const seen = e => e.getClientRects().length > 0, note = [...document.querySelectorAll('.notice')].find(seen)
+  if (!note) return ['no notice']
+  const a = note.getBoundingClientRect(), p = [...document.querySelectorAll('.pane canvas')].filter(seen).map(e => e.getBoundingClientRect())
+  const over = [...document.querySelectorAll('figcaption b, .file, .when, button, label, .busy p, .time, .result')].filter(seen).filter(e => {
+    const b = e.getBoundingClientRect()
+    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  }).map(e => `${e.className || e.tagName} "${e.textContent.trim().slice(0, 16)}"`)
+  return p.some(b => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom) ? over : ['outside of the picture', ...over]
+}"""
+
+# Resolves once the page has not scrolled for 20 frames: a finger that lets go leaves it gliding.
+STILL = """() => new Promise(done => {
+  let y = scrollY, n = 0
+  const look = () => {
+    n = scrollY === y ? n + 1 : 0
+    y = scrollY
+    n < 20 ? requestAnimationFrame(look) : done(y)
+  }
+  requestAnimationFrame(look)
+})"""
+
 # Files dropped on the picture of the ideal.
 DROP = """files => {
   const dataTransfer = new DataTransfer()
@@ -269,6 +292,18 @@ def play(s: Test):
     s.check("one frame later", "＋1コマ" in auto.inner_text(), auto.inner_text())
     auto.click()
     s.check("automatic again", not auto.is_visible() and page.inner_text(".metrics") == numbers)
+    # From a phase each side steps on from the frame it shows. "This frame becomes contact" tells which one that is.
+    for role in ("ideal", "self"):
+        here, undo = (page.locator(f".pane.{role} .tune button{which}") for which in (" >> nth=2", ":has-text('自動に戻す')"))
+        at = []
+        for key in (None, "#next", "#back"):
+            s.phase("構え")
+            if key:
+                page.click(key)
+            here.click()
+            at.append(int(re.search(r"[−＋]\d+", undo.inner_text())[0].replace("−", "-").replace("＋", "+")))
+            undo.click()
+        s.check(f"steps from a phase go on from there: {role}", [n - at[0] for n in at] == [0, 1, -1], at)
     for _ in range(3):
         page.click("#next")
     tune.nth(2).click()
@@ -309,17 +344,20 @@ def play(s: Test):
 
 def swipe(s: Test):
     """A finger that starts on the time bar: upwards it scrolls the page, sideways it moves the time."""
-    page, box = s.page, s.page.locator("#time").bounding_box()
-    x, y, send = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2, page.context.new_cdp_session(page).send
+    page, send = s.page, s.page.context.new_cdp_session(s.page).send
     for name, dx, dy, playing in (("up", 0, -12, True), ("sideways", 12, 0, False)):
+        page.evaluate("scrollTo(0, 0)")
+        top, box = page.evaluate(STILL), page.locator("#time").bounding_box()
+        x, y = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2
         send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
         for i in range(1, 9):
             send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + i * dx, "y": y + i * dy}]})
         send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        s.settle()
-        s.check(f"a swipe {name}", (page.get_attribute("#play", "aria-label") == "一時停止") == playing and (page.evaluate("scrollY") > 20) == playing, (page.evaluate("scrollY"), s.t()))
-        page.evaluate("scrollTo(0, 0)")
-        s.settle()
+        moved = page.evaluate(STILL) - top
+        finger = -0.8 + 1.2 * (x + 8 * dx - box["x"]) / box["width"]
+        s.check(f"a swipe {name}", (page.get_attribute("#play", "aria-label") == "一時停止") == playing and (moved > 20 if playing else moved == 0 and abs(s.t() - finger) < 0.02), (moved, s.t()))
+    page.evaluate("scrollTo(0, 0)")
+    page.evaluate(STILL)
 
 
 def report(s: Test, name):
@@ -368,6 +406,14 @@ def files(s: Test, videos: pathlib.Path):
     done = "() => [...document.querySelectorAll('.busy')].every(b => b.hidden) && !document.querySelector('#sets button:last-child').hidden"
     page.wait_for_function(done, timeout=150000)
     s.check("two files analysed, and the fault found", page.locator(".file").all_inner_texts() == ["ideal.mp4", "lunge.webm"] and "頭が前へ" in s.titles()[0], f"{time.monotonic() - began:.1f} s, {s.total()} {s.titles()} {page.locator('.notes li').all_inner_texts()}")
+    covered = page.evaluate(COVERED)
+    s.check("the notice of the mirrored side covers no name and no control", not covered and page.locator(".pane.self .notice").is_visible(), covered)
+    s.shot("turned")
+    page.click("[data-view=overlay]")
+    covered = page.evaluate(COVERED)
+    s.check("nor does it over both", not covered, covered)
+    s.shot("turned_overlay")
+    page.click("[data-view=side]")
     s.check("the athlete is mirrored to face the same way", mirrored.count() == 1 and page.locator(".pane.self .tools [aria-pressed=true]").count() == 1)
     page.keyboard.press("4")
     s.settle()
