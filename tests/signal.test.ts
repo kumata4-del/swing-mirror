@@ -37,6 +37,9 @@ test('without a person there is no track', () => {
   assert.equal(clean(broken(() => true, empty)), null)
   assert.equal(clean(broken(k => k % 5 > 1, empty)), null)
   assert.equal(clean(broken(() => true, f => { for (const q of f.p!) q.x = NaN })), null)
+  // All of it in one point has no size to measure in, neither in the picture nor in metres.
+  assert.equal(clean(broken(() => true, f => { for (const q of f.p!) q.x = q.y = 5 })), null)
+  assert.equal(clean(broken(() => true, f => { for (const q of f.w!) q.x = q.y = q.z = 0 })), null)
 })
 
 test('gaps are bridged and the frames stay', () => {

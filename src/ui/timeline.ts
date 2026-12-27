@@ -15,14 +15,17 @@ export function drawTimeline(ctx: Ctx, w: number, h: number, sport: Sport, ideal
   ctx.lineWidth = 1
   ctx.font = `600 12px ${FONT}`
   ctx.textBaseline = 'alphabetic'
+  ctx.textAlign = 'center'
+  /** The place nearest to `at` where a text of that half width is whole. */
+  const whole = (at: number, half: number) => Math.min(w - half, Math.max(half, at))
 
   ctx.fillStyle = COLOR.dim
   for (let s = Math.ceil(from * 5); s <= to * 5 + 1e-9; s++) {
     ctx.globalAlpha = s === 0 ? 0 : 0.25
     ctx.fillRect(Math.round(x(s / 5)), TAG, 1, reach * 2)
     ctx.globalAlpha = 1
-    ctx.textAlign = s / 5 <= from ? 'left' : s / 5 >= to ? 'right' : 'center'
-    ctx.fillText(signed(s / 5, 1), x(s / 5), h - 2)
+    const label = signed(s / 5, 1)
+    ctx.fillText(label, whole(x(s / 5), ctx.measureText(label).width / 2), h - 2)
   }
 
   for (const side of [ideal, self]) {
@@ -62,10 +65,9 @@ export function drawTimeline(ctx: Ctx, w: number, h: number, sport: Sport, ideal
 
   const label = signed(times[0])
   const half = ctx.measureText(label).width / 2 + 5
-  const at = Math.min(w - half, Math.max(half, a))
+  const at = whole(a, half)
   ctx.fillStyle = COLOR.text
   ctx.fillRect(at - half, 0, half * 2, TAG - 2)
   ctx.fillStyle = COLOR.bg
-  ctx.textAlign = 'center'
   ctx.fillText(label, at, 12)
 }

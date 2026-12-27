@@ -22,7 +22,7 @@ export function createShelf(act: Actions) {
   const chip = (id: number | null, ...content: (Node | string)[]) => el('button', { type: 'button', className: 'pick', onclick: () => act.onPick(id) }, ...content)
   const own = chip(null, '内蔵のお手本')
   let entries = new Map<number, ReturnType<typeof entry>>()
-  let kept: Model[] | undefined, last: number | null | undefined = null
+  let kept: Model[] | undefined, last: number | null | undefined = null, said: string | null | undefined
 
   /** Its elements stay as long as it is kept: the press that ends a change of its name may be on one of them. */
   function entry(model: Model) {
@@ -42,6 +42,9 @@ export function createShelf(act: Actions) {
 
   function say(text: string | null, bad = false) {
     tip.classList.toggle('bad', bad)
+    // A screen reader says it again whenever it is written.
+    if (text === said) return
+    said = text
     tip.replaceChildren(...(text === null ? tips() : [text]))
   }
   say(null)

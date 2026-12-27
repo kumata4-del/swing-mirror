@@ -171,10 +171,10 @@ test('contact moved by hand stays there, and the other phases follow', () => {
   }
 })
 
-test('contact set by hand is refused on the first and the last frame and outside of the clip', () => {
+test('contact set by hand is refused on the first and the last frame, between two frames and outside of the clip', () => {
   for (const name of FIXTURES) {
     const track = read(fixture(name).raw), last = track.frames.length - 1
-    for (const k of [-Infinity, -1, 0, last, last + 1, Infinity, NaN]) assert.throws(() => batting.analyze(track, k), RangeError, `${name}: ${k}`)
+    for (const k of [-Infinity, -1, 0, 0.5, 1.5, last - 0.5, last, last + 1, Infinity, NaN]) assert.throws(() => batting.analyze(track, k), RangeError, `${name}: ${k}`)
   }
 })
 

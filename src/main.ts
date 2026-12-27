@@ -1,6 +1,7 @@
 import { BRAND, PAGES } from './brand.ts'
 import { match } from './core/score.ts'
 import { inside } from './core/sync.ts'
+import { Adrift, trouble } from './media/errors.ts'
 import * as library from './media/library.ts'
 import { MediaError, openVideo, type FileClip } from './media/video.ts'
 import { goOffline } from './offline.ts'
@@ -21,8 +22,16 @@ const MINE = 'mine'
 const query = new URLSearchParams(location.search)
 const options: OverlayOptions = { layers: { picture: true, bones: true, tool: true, trace: true, joint: true, level: true, headLine: true }, mix: 0.5, dx: 0, dy: 0, zoom: 1 }
 
-/** What a person has open in every sport. It waits while another one is on show. */
-const desks = new Map(sports.map(s => [s.id, { pairs: new Map<string, Pair>(), shown: '' }]))
+/** One line above the pictures, or what can be used where there is nothing to say. */
+interface Word {
+  text: string | null
+  bad?: boolean
+  /** The ideal it is about, and whether that can be kept again. */
+  about?: { name?: string }
+  adrift?: boolean
+}
+/** What a person has open in every sport, and the word above it. It waits while another one is on show. */
+const desks = new Map(sports.map(s => [s.id, { pairs: new Map<string, Pair>(), shown: '', word: { text: null } as Word }]))
 const wanted = (id: string | null | undefined) => sports.find(s => s.id === id)
 /** The one this page is about, unless the address names another. */
 const home = wanted(document.documentElement.dataset.sport) ?? sports[0]
@@ -45,7 +54,7 @@ const panes = createPanes($('panes'), sport, {
   onName: (name, done) => {
     const { ideal } = desk.pairs.get(desk.shown)!
     // Everything has the name by its last letter. To write it again would take away the button whose press ended the change.
-    if (done) return void update(ideal)
+    if (done) return void update(ideal, { name })
     ideal.name = name
     sides.ideal.name = name || NAME.ideal
     tell()
@@ -60,7 +69,7 @@ const panes = createPanes($('panes'), sport, {
     // Around the right moment the swing may turn out to go the other way.
     if (sides[role].analysis.facing.dir !== dir) change(role, () => (turned = faceSameWay(sport, desk.pairs.get(desk.shown)!, role)))
     if (by === 'here') player.jump(sport.anchor)
-    update(desk.pairs.get(desk.shown)![role])
+    update(desk.pairs.get(desk.shown)![role], { anchor: at })
   },
   onRetake: role => {
     const slot = desk.pairs.get(desk.shown)![role], clip = slot.clip as FileClip
@@ -110,8 +119,9 @@ function enter(next: Sport, play: boolean, demo?: string | null) {
     stop('ideal')
     stop('self')
     tune(false)
-    shelf.say(null)
     drop(desk.pairs)
+    // Only what went wrong is worth a second look.
+    if (!desk.word.bad) desk.word = { text: null }
   }
   sport = next
   desk = desks.get(sport.id)!
@@ -175,7 +185,7 @@ function take(role: Role, file: File, at: { at?: number; slow?: number } = {}, f
   const { signal } = job
   // Only side by side there is room to see how far it is.
   setView('side')
-  shelf.say(null)
+  hush()
   panes.progress(role, 0, waiting++ ? 'wait' : 'model')
   player.pause()
   // The analysis needs their memory more.
@@ -189,7 +199,7 @@ function take(role: Role, file: File, at: { at?: number; slow?: number } = {}, f
       panes.progress(role, null)
       // The next file needs the computer for itself. `waiting` still counts this one.
       put(role, { clip, flip: false, name: from?.name }, waiting < 2)
-      if (from?.id) keep(from.id)
+      if (from?.id) writing = { id: from.id, done: keep(from) }
     } catch (e) {
       // Stopped, or another file took its place.
       if (jobs[role] !== job) return
@@ -205,44 +215,55 @@ function take(role: Role, file: File, at: { at?: number; slow?: number } = {}, f
 
 /** One of the kept ideals, or the built-in one, takes the place of the present ideal. The last press counts. */
 async function pick(id: number | null) {
+  const at = sport
   stop('ideal')
   if (id === present()) return
   const job = (jobs.ideal = new AbortController())
-  shelf.say(null)
+  hush()
   try {
+    // Until its retake is written, its place has the footage before.
+    if (id === writing.id) await writing.done
+    if (jobs.ideal !== job || id === present()) return
     const slot = id === null ? { clip: sport.demos[0].ideal(true) } : { ...(await library.open(id)), id }
     if (jobs.ideal !== job) return slot.clip.close()
     put('ideal', { ...slot, flip: false }, !waiting)
   } catch (e) {
-    if (jobs.ideal === job) complain(e)
-    relist().catch(() => {})
+    if (jobs.ideal === job) complain(e, at, kept.find(m => m.id === id))
+    else relist().catch(() => {})
   }
 }
 
-/** Keeps the ideal on show in this browser, after a retake in its old place. It has that place only once it is in it, or a change would go to the footage before. */
-async function keep(id?: number) {
-  const at = sport, slot = desk.pairs.get(MINE)!.ideal, { name = '', anchor } = slot
+let writing: { id?: number; done?: Promise<void> } = {}
+
+/** Keeps the ideal on show in this browser, after a retake in the place of the one `before`. It has that place only once it is in it, or a change would go to the footage before. */
+async function keep(before?: Slot) {
+  const at = sport, slot = desk.pairs.get(MINE)!.ideal, { name = '', anchor } = slot, { id, rev } = before ?? {}
   shelf.saving(true)
   try {
-    slot.id = await library.save({ id, sport: sport.id, name, anchor, face: await portrait(sides.ideal, sport) }, slot.clip as FileClip)
+    Object.assign(slot, await library.save({ id, rev, sport: sport.id, name, anchor, face: await portrait(sides.ideal, sport) }, slot.clip as FileClip))
+    // Its next retake may have been asked for already.
+    if (before) before.rev = slot.rev
+    say(at, { text: `${slot.name || '名前のない見本'}をマイ見本に保存しました。次からはワンタップです。` })
     // It may have got its name while it was being written.
-    await update(slot)
-    if (at === sport) shelf.say(`${slot.name || 'この見本'}をマイ見本に保存しました。次からはワンタップです。`)
+    await update(slot, { name: slot.name ?? '', anchor: slot.anchor }, at)
   } catch (e) {
-    complain(e)
+    complain(e, at, slot)
   } finally {
     shelf.saving(false)
   }
 }
 
 /** What a person changes about a kept ideal is kept as well. */
-async function update({ id, name = '', anchor }: Slot) {
+async function update(slot: Slot, part: Pick<Slot, 'name' | 'anchor'>, at = sport) {
+  const { id, rev } = slot
   if (!id) return
   try {
-    await library.change(id, { name, anchor })
+    await library.change(id, part, rev)
     await relist()
   } catch (e) {
-    complain(e)
+    // Not the one it was any more: it can be kept again.
+    if (e instanceof Adrift && slot.id === id) delete slot.id
+    complain(e, at, slot)
   }
 }
 
@@ -254,9 +275,9 @@ async function remove({ id, name }: library.Model) {
     await library.remove(id, stays ? ideal!.clip as FileClip : undefined)
     if (stays) delete ideal!.id
     await relist()
-    if (at === sport) shelf.say(`${name || '見本'}を削除しました。`)
+    say(at, { text: `${name || '見本'}を削除しました。` })
   } catch (e) {
-    complain(e)
+    complain(e, at)
   }
 }
 
@@ -268,17 +289,38 @@ async function relist() {
 
 const sort = () => void (models = kept.filter(m => (m.sport ?? sports[0].id) === sport.id))
 
-/** Which of the kept ideals is on show: null for the built-in one, undefined for one that is not kept. */
+/** Which of the kept ideals is on show: null for the built-in one, undefined for one that is not kept, or not any more. */
 function present(): number | null | undefined {
   const { ideal } = desk.pairs.get(desk.shown)!
-  return filmed(ideal) ? ideal.id : null
+  return filmed(ideal) ? kept.find(m => m.id === ideal.id)?.id : null
 }
 
-const shelve = () => shelf.show(models, present())
+/** The row of the kept ideals and the word beside it, which is always read next to the ideal on show. */
+function shelve() {
+  const { text, bad = false, about, adrift } = desk.word
+  if (about && about !== desk.pairs.get(desk.shown)!.ideal) shelf.say(`${about.name || '名前のない見本'}：${text}`, bad)
+  else shelf.say(adrift ? `${text}残すときは「この見本を端末に保存」を押してください。` : text, bad)
+  // After the word, which may bring the row back on a phone: only what is on the page can be moved into view.
+  shelf.show(models, present())
+}
 
-function complain(e: unknown) {
+/** Shown now, or once that sport is back. */
+function say(at: Sport, word: Word) {
+  desks.get(at.id)!.word = word
+  if (at === sport) shelve()
+}
+
+/** Makes room for what comes next. The same press may have ended a change of the name, though: what came of that stays, with the name before it once another ideal is on show. */
+function hush() {
+  const { about, text } = desk.word
+  if (about !== desk.pairs.get(desk.shown)!.ideal || text === trouble.replaced) say(sport, { text: null })
+}
+
+function complain(e: unknown, at: Sport, about?: Word['about']) {
   if (!(e instanceof MediaError)) console.error(e)
-  shelf.say(e instanceof MediaError ? e.message : '途中で止まりました。もう一度お試しください。', true)
+  // The list on this page may be older than what another tab did, or than the half that worked.
+  relist().catch(() => {})
+  say(at, { text: e instanceof MediaError ? e.message : '途中で止まりました。もう一度お試しください。', bad: true, about, adrift: e instanceof Adrift })
 }
 
 function look(phase: string) {

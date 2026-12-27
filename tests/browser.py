@@ -5,6 +5,7 @@
 play: demos, player, both views, layers, mirror, hand-made sync, report. files: two uploaded videos, bad files, offline.
 models: a video as the ideal, its name, kept, back after a reload with one press, removed, no room, no storage.
 pitch: the other sport, from its address to its report.
+tabs: one kept ideal in two tabs of the browser, changed and removed in either.
 --shots DIR keeps pictures to look at. Needs: pip install playwright, Google Chrome, ffmpeg, npm run build.
 """
 import base64
@@ -880,7 +881,195 @@ def models(s: Test, videos: pathlib.Path):
     s.fits("no storage")
 
 
-HALVES = {"play": lambda s, _: play(s), "files": files, "models": models, "pitch": pitch}
+# What this browser keeps: the list without its pictures, and how many frames each has.
+STORED = """() => new Promise(done => {
+  const ask = indexedDB.open('swingmirror', 1)
+  ask.onsuccess = () => {
+    const all = ask.result.transaction(['models', 'footage']), models = all.objectStore('models').getAll(), footage = all.objectStore('footage').getAll()
+    all.oncomplete = () => { ask.result.close(); done(models.result.map(({ name, anchor }, i) => ({ name, anchor: anchor ?? null, frames: footage.result[i].track.frames.length }))) }
+  }
+})"""
+
+# One more of the first kept ideal, by that name.
+COPY = """name => new Promise(done => {
+  const ask = indexedDB.open('swingmirror', 1)
+  ask.onsuccess = () => {
+    const all = ask.result.transaction(['models', 'footage'], 'readwrite'), models = all.objectStore('models'), footage = all.objectStore('footage')
+    models.getAll().onsuccess = ({ target: { result: [{ id, ...model }] } }) => {
+      footage.get(id).onsuccess = clip => { models.add({ ...model, name }).onsuccess = to => footage.put(clip.target.result, to.target.result) }
+    }
+    all.oncomplete = () => { ask.result.close(); done() }
+  }
+})"""
+
+# After `window.late` is set, the storage fails once, and only after a while. `window.failed` tells which sport was on show then.
+LATE = """() => {
+  const real = indexedDB, broken = { open() {
+    const ask = { error: new DOMException('no', 'InvalidStateError') }
+    setTimeout(() => { window.late = false; window.failed = document.querySelector('#sport [aria-pressed=true]').textContent; ask.onerror() }, 600)
+    return ask
+  } }
+  Object.defineProperty(window, 'indexedDB', { get: () => (window.late ? broken : real) })
+}"""
+
+
+def tabs(s: Test, videos: pathlib.Path):
+    """One kept ideal in two tabs: what one does to it, the other must not undo or lose without a word."""
+    page = s.page
+    address = page.url.split("?")[0] + "?sport=pitching"
+    page.goto(address)
+    page.wait_for_selector("#result h3")
+    other = page.context.new_page()
+    other.set_default_timeout(10000)
+    other.on("pageerror", lambda e: s.check("nothing breaks in the other tab", False, e))
+    stored, tip, keep = lambda: page.evaluate(STORED), page.locator("#tip"), page.locator(".keep")
+    pressed = lambda tab: tab.locator(".model .pick[aria-pressed=true]").count()
+
+    def told(name, words):
+        page.locator("#tip.bad").wait_for()
+        s.settle()
+        box = keep.bounding_box()
+        s.check(name, all(w in tip.inner_text() for w in words) and box and box["x"] >= 0 and box["x"] + box["width"] <= VIEWS[s.view][0] and not pressed(page), (tip.inner_text(), box))
+
+    def take(tab, name):
+        """That one from the row, as another tab left it."""
+        tab.goto(address)
+        tab.locator(".model .pick").first.click()
+        tab.wait_for_function("name => document.querySelector('.who').value === name", arg=name)
+
+    def retake(tab, slow):
+        # Browsers slow down whatever waits in a tab behind another one.
+        tab.bring_to_front()
+        if not tab.is_visible(".pane.ideal .retake"):
+            tab.click("#tune")
+        tab.click(".pane.ideal .retake")
+        tab.wait_for_function("() => document.querySelector('dialog video').readyState >= 2")
+        tab.select_option("dialog select", slow)
+        tab.click("dialog button:has-text('ここを解析')")
+        tab.wait_for_function("() => [...document.querySelectorAll('.busy')].some(b => !b.hidden)")
+        tab.wait_for_function(DONE, arg=IDEAL, timeout=150000)
+        # Off until everything is written.
+        tab.wait_for_function("() => !document.querySelector('.keep').disabled")
+
+    def remove(tab):
+        count = tab.locator(".model").count()
+        tab.locator(".drop-it").first.click()
+        tab.click("dialog button:has-text('削除する')")
+        tab.wait_for_function("n => document.querySelectorAll('.model').length === n", arg=count - 1)
+
+    page.set_input_files(".pane.ideal input[type=file]", videos / "ideal.mp4")
+    page.wait_for_function(DONE, arg=IDEAL, timeout=150000)
+    page.locator(".pane.ideal .who").fill("山本投手")
+    keep.click()
+    page.locator(".model").wait_for()
+
+    retake(page, "2")
+    first = stored()
+    s.check("a retake in the same tab takes its place", len(first) == 1 and pressed(page) == 1 and "保存しました" in tip.inner_text(), (first, tip.inner_text()))
+
+    # Analysed again at another speed over there, which leaves fewer frames. One of the footage before means nothing in the new one.
+    take(other, "山本投手")
+    retake(other, "1")
+    second = stored()
+    s.check("the other tab has put new footage in its place", len(second) == 1 and second[0]["frames"] < first[0]["frames"], (first, second))
+    page.evaluate("() => { const s = document.getElementById('seek'); s.value = 0.4; s.dispatchEvent(new Event('input')) }")
+    page.click(".pane.ideal .tune button:has-text('このコマをリリースに')")
+    told("a release set in old footage is not kept, and that is said", ["別のタブで解析し直された", "この見本を端末に保存"])
+    s.check("nor written", stored() == second, stored())
+    s.fits("old footage")
+    s.shot("old_footage")
+    page.click("#tune")
+    take(other, "山本投手")
+    s.check("the kept one still opens", pressed(other) == 1 and "bad" not in (other.get_attribute("#tip", "class") or ""), other.inner_text("#tip"))
+    if not pressed(page):
+        page.locator(".model .pick").first.click()
+        page.wait_for_function("() => document.querySelector('.model .pick[aria-pressed=true]')")
+        s.check("and one press brings the new footage here as well", "bad" not in (tip.get_attribute("class") or ""), tip.inner_text())
+
+    # Removed over there, and given another name here.
+    remove(other)
+    page.locator(".pane.ideal .who").fill("田中投手")
+    page.keyboard.press("Enter")
+    told("a new name for a removed one is not lost without a word", ["もう保存されていません", "この見本を端末に保存"])
+    s.check("the row shows it no more", page.locator(".model").count() == 0 and stored() == [], stored())
+    s.shot("removed")
+    if keep.is_visible():
+        keep.click()
+        page.locator(".model").wait_for()
+        s.check("and it can be kept again under that name", [m["name"] for m in stored()] == ["田中投手"] and pressed(page) == 1, stored())
+
+    # Removed over there, and analysed again here.
+    if stored():
+        take(other, "田中投手")
+        remove(other)
+        retake(page, "1")
+        told("a retake does not bring back what was removed", ["もう保存されていません", "この見本を端末に保存"])
+        s.check("nothing is kept", stored() == [], stored())
+        s.fits("removed")
+        s.shot("removed_tuning")
+        page.click("#tune")
+
+    # A failure that comes late stays with its sport, and waits there.
+    page.evaluate(LATE)
+
+    def late(name, press):
+        page.evaluate("() => { window.late = true; window.failed = '' }")
+        press()
+        page.click("#sport button:has-text('バッティング')")
+        page.wait_for_function("() => window.failed")
+        page.wait_for_timeout(200)
+        s.check(f"batting says nothing about pitching: {name}", page.evaluate("failed") == "バッティング" and "bad" not in (tip.get_attribute("class") or ""), tip.inner_text())
+        page.click("#sport button:has-text('ピッチング')")
+        s.settle()
+        s.check(f"and pitching tells it once it is back: {name}", "bad" in (tip.get_attribute("class") or "") and "保存を使えません" in tip.inner_text(), tip.inner_text())
+
+    late("kept", keep.click)
+    keep.click()
+    page.locator(".model").wait_for()
+    s.check("until somebody asks for it", len(stored()) == 1, stored())
+    said = tip.inner_text()
+    page.click("#sport button:has-text('バッティング')")
+    page.click("#sport button:has-text('ピッチング')")
+    s.settle()
+    s.check("good news is told once", "保存しました" in said and "保存しました" not in tip.inner_text(), (said, tip.inner_text()))
+
+    def rename():
+        page.locator(".pane.ideal .who").fill("佐藤投手")
+        page.keyboard.press("Enter")
+
+    def drop():
+        page.locator(".drop-it").first.click()
+        page.click("dialog button:has-text('削除する')")
+
+    late("renamed", rename)
+    late("removed", drop)
+
+    # The word is about the ideal it names, whichever is on show by then.
+    page.evaluate(COPY, "控えの投手")
+    take(page, "田中投手")
+    take(other, "田中投手")
+    remove(other)
+    page.locator(".pane.ideal .who").fill("鈴木投手")
+    # As a finger does it: the end of the change and the press come together.
+    page.evaluate("() => { document.querySelector('.who').blur(); document.querySelectorAll('.model .pick')[1].click() }")
+    page.wait_for_function("() => document.querySelector('.who').value === '控えの投手' && document.querySelector('#tip.bad')")
+    s.settle()
+    s.check("the next one on show is not said to be gone", tip.inner_text() == "鈴木投手：この見本は、もう保存されていません。" and pressed(page) == 1 and not keep.is_visible(), tip.inner_text())
+    s.fits("another one on show")
+
+    # Seen to be gone from the list alone.
+    page.evaluate(COPY, "三人目の投手")
+    take(page, "控えの投手")
+    take(other, "控えの投手")
+    remove(other)
+    page.locator(".drop-it").nth(1).click()
+    page.click("dialog button:has-text('削除する')")
+    page.wait_for_function("() => !document.querySelector('.model')")
+    s.check("one that is on show and not kept any more can be kept", keep.is_visible() and stored() == [], tip.inner_text())
+    other.close()
+
+
+HALVES = {"play": lambda s, _: play(s), "files": files, "models": models, "pitch": pitch, "tabs": tabs}
 
 
 def main():
@@ -893,7 +1082,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         videos = pathlib.Path(folder)
         if half != "play":
-            subprocess.run(["node", str(ROOT / "tools/make_videos.ts"), str(videos), "pitching" if half == "pitch" else "batting"], check=True)
+            subprocess.run(["node", str(ROOT / "tools/make_videos.ts"), str(videos), "pitching" if half in ("pitch", "tabs") else "batting"], check=True)
         with site() as url, chrome() as browser:
             for view in views:
                 began = time.monotonic()

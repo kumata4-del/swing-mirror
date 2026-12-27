@@ -19,7 +19,9 @@ CACHE = ROOT / "work/fonts"
 SOURCE = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
 ASCII = "".join(map(chr, range(0x20, 0x7F)))
 KANA = "".join(map(chr, [*range(0x3041, 0x3097), *range(0x30A1, 0x30FD)]))
-EXTRA = "°%±×−–—…→←、。「」『』（）！？：／・ー～〜　％＋"
+# The date on the report comes from the browser, so no source holds its characters.
+EXTRA = "°%±×−–—…→←、。「」『』（）！？：／・ー～〜　％＋年月日"
+BRAND = re.search(r"BRAND = '(.+?)'", (ROOT / "src/brand.ts").read_text("utf8"))[1]
 
 
 def full(path: str) -> io.BytesIO:
@@ -49,7 +51,7 @@ def cut(path: str, name: str, text: str, tabular: bool = False) -> None:
     # The licence keeps the name "Plex" for the unchanged fonts.
     for record in font["name"].names:
         if record.nameID in (1, 3, 4, 6, 16):
-            record.string = "SwingMirror"
+            record.string = BRAND
     font.flavor = "woff2"
     font.save(OUT / name)
     print(name, (OUT / name).stat().st_size, "bytes")

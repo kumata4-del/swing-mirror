@@ -1,5 +1,7 @@
 # FormMirror
 
+**公開ページ（ブラウザで今すぐ試す）**: https://kumata4-del.github.io/swing-mirror/
+
 お手本と自分の動画を、同じ瞬間を 0.00 秒にそろえて見比べ、直すところを 3 つ教える Web アプリです。
 バッティングはインパクト、ピッチングはリリースでそろえます。画面の上のボタンで、いつでも切り替えられます。
 骨格の解析も比較もブラウザの中で終わります。動画はどこにも送られません。API キーも登録も要りません。
@@ -55,7 +57,7 @@ npm ci
 npm run dev          手元で開く
 npm test             単体テスト
 npm run build        docs/ を作り直す
-python tests/browser.py pc,tate,yoko play     実 Chrome での試験（操作のすべて。files は動画 2 本の解析、models はマイ見本、pitch は投球）
+python tests/browser.py pc,tate,yoko play     実 Chrome での試験（操作のすべて。files は動画 2 本の解析、models はマイ見本、pitch は投球、tabs は 2 つのタブ）
 ```
 
 Node.js 24 以上。実 Chrome の試験には Python の `playwright` と、Google Chrome、`ffmpeg` が要ります。

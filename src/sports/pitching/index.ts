@@ -38,9 +38,8 @@ function speed(track: Track, origin: Analysis['body']['origin'], { facing, set, 
 }
 
 /** What limits this footage. The two that matter most. */
-function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values'], unseen: string[], { scale, origin }: Analysis['body']): string[] {
+function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values'], { blurred, few }: { blurred: boolean; few: boolean }, { scale, origin }: Analysis['body']): string[] {
   const { frames } = track, ground = origin.slice(pitch.lift, pitch.release + 1).map(o => o.x), strange = stride < 30 && aside < 30
-  const blurred = unseen.filter(key => ['elbow', 'layback', 'straight'].includes(key) || (key === 'ahead' && aside <= ASIDE) || (key === 'finish' && !ends(track, pitch)))
   return [
     strange && '投げる動きがはっきり読み取れません。別の人や別の場面なら、「ずれを直す」でリリースの瞬間を選び直してください。',
     starts(track, pitch) && '投球の始まりが映っていません。セットから投げ終わりまで入れると、より正確になります。',
@@ -49,7 +48,8 @@ function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values']
     aside > ASIDE && '真横から撮った動画ではないようです。踏み出しの幅とリリースの位置は比べません。投手の胸側の真横から撮ると、より正確になります。',
     Math.max(...ground) - Math.min(...ground) > 0.2 * scale && 'カメラが投手を追って動いています。着地の瞬間を取り違えることがあります。止めて撮ると、より正確になります。',
     !fromChest(pitch.facing) && '背中側から撮った動画です。投げる腕が体に隠れるので、肘の高さと軌道は目安です。',
-    blurred.length ? '腕の振りがぶれて写り、はっきり見えません。見えない数字は比べません。1秒60コマ以上で、明るい所で撮ると写ります。' :
+    blurred ? '腕の振りがぶれて写り、はっきり見えません。見えない数字は比べません。1秒60コマ以上で、明るい所で撮ると写ります。' :
+    few ? '1秒あたりのコマが少なく、腕の振りの途中が写っていません。足りない数字は比べません。1秒60コマ以上で撮ると写ります。' :
     (frames.length - 1) / (frames[frames.length - 1].t - frames[0].t) < 40 && '1秒あたりのコマが少ない動画です。腕の振りはとても速いので、1秒60コマ以上で撮ると、より正確になります。',
   ].filter(note => note !== false).slice(0, 2)
 }
@@ -72,7 +72,7 @@ export const pitching: Sport = {
   analyze(track, anchor) {
     const scale = stature(track, 'p')
     const { auto, ...pitch } = detect(track, scale, anchor), { facing, set, lift, land, cock, release, follow } = pitch
-    const origin = ground(track, facing, scale, set, land, follow), { values, unseen } = measure(track, pitch, scale, stature(track, 'w'), origin)
+    const origin = ground(track, facing, scale, set, land, follow), { values, unseen, ...arm } = measure(track, pitch, scale, stature(track, 'w'), origin)
     const body = { scale, origin }
     return {
       facing, auto,
@@ -81,7 +81,7 @@ export const pitching: Sport = {
       body,
       values, unseen,
       curve: speed(track, origin, pitch),
-      notes: notes(track, pitch, values, unseen, body),
+      notes: notes(track, pitch, values, arm, body),
     }
   },
   compare,

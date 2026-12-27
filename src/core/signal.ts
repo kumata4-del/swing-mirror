@@ -60,9 +60,12 @@ export function clean(raw: RawTrack, joined = false): Track | null {
   const lists = marks.map(m => [m.x, m.y, m.wx, m.wy, m.wz, m.v])
   const fillAll = () => lists.every(l => l.every(x => fill(t, x)))
   if (!fillAll()) return null
-  const middle = (axis: 'x' | 'y', ...ids: number[]) => t.map((_, k) => ids.reduce((sum, i) => sum + marks[i][axis][k], 0) / ids.length)
+  const middle = (axis: 'x' | 'y' | 'wx' | 'wy' | 'wz', ...ids: number[]) => t.map((_, k) => ids.reduce((sum, i) => sum + marks[i][axis][k], 0) / ids.length)
   const top = [middle('x', 11, 12), middle('y', 11, 12)], low = [middle('x', 23, 24), middle('y', 23, 24)]
   const tall = median(t.map((_, k) => Math.hypot(top[0][k] - low[0][k], top[1][k] - low[1][k]))) / 0.3
+  // Everything is measured in parts of the height, in the picture as well as in metres.
+  const trunk = (['wx', 'wy', 'wz'] as const).map(axis => [middle(axis, 11, 12), middle(axis, 23, 24)])
+  if (!(tall > 0 && median(t.map((_, k) => Math.hypot(...trunk.map(([a, b]) => a[k] - b[k])))) > 0)) return null
 
   // The model jumps to somebody else, or reads the body upside down, for a few frames. What was filled in beside them came from them.
   const ends = [top, low], usual = ends.map(end => end.map(x => t.map(now => median(x.filter((_, j) => Math.abs(t[j] - now) <= 0.2)))))

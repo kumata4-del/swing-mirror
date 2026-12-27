@@ -273,7 +273,9 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
 
 /* While a phone is used for tuning, its small pictures keep only what that needs. */
 @media (max-width: 599px), (orientation: landscape) and (max-height: 500px) {
-  .tuning .choose, .tuning .file, .tuning .who, .tuning .shelf { display: none }
+  .tuning .choose, .tuning .file, .tuning .who { display: none }
+  /* What went wrong may ask for the button in it. */
+  .tuning .models:not(:has(.tip.bad)) .shelf { display: none }
 }
 
 /* Phones upright, or with a keyboard over half of them. The bars of the browser take a fifth of the screen, and the pictures must not pay for the row of kept ideals. */

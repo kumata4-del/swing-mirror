@@ -8,8 +8,8 @@ const DEG = 180 / Math.PI
 const average = (x: number[]) => x.reduce((sum, v) => sum + v, 0) / x.length
 const range = (x: number[]) => Math.max(...x) - Math.min(...x)
 
-/** Raw values in the units shown to people: percent of standing height, degrees, seconds. The standing height is `scale` pixels or `tall` metres. `unseen`: those that this footage does not show. */
-export function measure(track: Track, pitch: Pitch, scale: number, tall: number, origin: XY[]): Required<Pick<Analysis, 'values' | 'unseen'>> {
+/** Raw values in the units shown to people: percent of standing height, degrees, seconds. The standing height is `scale` pixels or `tall` metres. `unseen`: those that this footage does not show. `blurred`: the frames do not show the arm. `few`: they are too far apart for it. */
+export function measure(track: Track, pitch: Pitch, scale: number, tall: number, origin: XY[]): Required<Pick<Analysis, 'values' | 'unseen'>> & { blurred: boolean; few: boolean } {
   const { frames } = track, t = frames.map(f => f.t)
   const { facing, set, land, cock, release, follow, at, planted } = pitch, { lead, dir } = facing
   const chestSide = fromChest(facing) ? 1 : -1, arm = ARM[lead]
@@ -50,7 +50,7 @@ export function measure(track: Track, pitch: Pitch, scale: number, tall: number,
   const shows = (k: number) => sure(frames[k], facing) >= SURE, some = (all: number[], usual: number[]) => (all.length ? all : usual)
   // Whoever waits on the front foot throws no sooner than others.
   const every = frames.map((_, k) => k), arc = every.filter(k => k === release || (k >= land && k < release && t[k] > at - 0.25)), throwing = arc.filter(shows)
-  const whip = every.filter(k => t[k] > at - 0.01 && t[k] < at + 0.06 && shows(k))
+  const filmed = every.filter(k => t[k] > at - 0.01 && t[k] < at + 0.06), whip = filmed.filter(shows)
   /** How high the elbow stands above the shoulder, square to `line` in the plane of that and the trunk. */
   const raised = (up: number[], line: number[], e: number[]) => {
     const dot = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + v * b[i], 0), along = dot(up, line) / (dot(line, line) || 1), square = up.map((v, i) => v - along * line[i])
@@ -85,13 +85,14 @@ export function measure(track: Track, pitch: Pitch, scale: number, tall: number,
     aside,
   }
   // The forearm whips around within a tenth of a second.
-  const coarse = (t[t.length - 1] - t[0]) / (t.length - 1) > 0.045, lost = !planted
+  const few = (t[t.length - 1] - t[0]) / (t.length - 1) > 0.045 || !filmed.length, lost = !planted, over = ends(track, pitch)
+  const dim = { elbow: !throwing.length, layback: !shows(cock) || during(every, cock, release).filter(shows).length * 2 <= release - cock, ahead: !shows(release), finish: !shows(follow) }
   const missing: Record<string, boolean> = {
     headAhead: lost, headVertical: lost, separation: lost, drift: lost, time: lost, chest: lost || starts(track, pitch), stride: lost || aside > ASIDE,
-    elbow: !throwing.length, layback: coarse || !shows(cock) || during(every, cock, release).filter(shows).length * 2 <= release - cock,
-    ahead: coarse || !shows(release) || aside > ASIDE, straight: coarse || !whip.length, finish: ends(track, pitch) || !shows(follow),
+    elbow: dim.elbow, layback: few || dim.layback, ahead: few || dim.ahead || aside > ASIDE, straight: few || !whip.length, finish: over || dim.finish,
   }
-  return { values, unseen: Object.keys(missing).filter(key => missing[key]) }
+  const blurred = dim.elbow || dim.layback || (dim.ahead && aside <= ASIDE) || (filmed.length > 0 && !whip.length) || (dim.finish && !over)
+  return { values, unseen: Object.keys(missing).filter(key => missing[key]), blurred, few }
 }
 
 /** Whether the footage starts or ends in the middle of the pitch. */

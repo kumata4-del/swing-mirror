@@ -1,4 +1,5 @@
-import { MediaError, trouble } from './errors.ts'
+import { inside } from '../core/sync.ts'
+import { Adrift, MediaError, trouble } from './errors.ts'
 import { fileClip, type FileClip, type Footage } from './video.ts'
 
 /** A swing somebody keeps to compare with, as far as the list on the page needs it. */
@@ -10,6 +11,8 @@ export interface Model {
   name: string
   /** The anchor frame, where it was moved by hand. */
   anchor?: number
+  /** The analysis its footage is from: another number each time, so that no tab takes a frame of one for a frame of the next. Missing in those from before. */
+  rev?: number
   /** A small picture as a data: address. */
   face: string
 }
@@ -54,30 +57,45 @@ async function detach(clip: FileClip) {
   await file.arrayBuffer().then(all => (clip.file = new File([all], file.name, { type: file.type })), () => {})
 }
 
-/** Keeps a clip, in place of an earlier one when `model` has its id. Resolves to the id. */
-export async function save({ id, ...model }: Omit<Model, 'id'> & { id?: number }, clip: FileClip): Promise<number> {
-  if (id) await detach(clip)
-  const { name, file, slow, at, track, pictures } = clip
-  const kept: Kept = { name, file, slow, at, track, pictures: await Promise.all(pictures.map(p => p.arrayBuffer())) }
-  const saved = await use('readwrite', (models, footage) => {
-    const ask = models.put(id ? { ...model, id } : model)
-    ask.onsuccess = () => footage.put(kept, ask.result)
+/** Writes to an ideal only while it is there, and with footage of `rev` only while that is the one kept. All in one transaction, because another tab may remove it or analyse it again at any moment. */
+async function rewrite(id: number, rev: number | undefined, footed: boolean, write: (old: Model, models: IDBObjectStore, footage: IDBObjectStore) => void) {
+  const fits = (old: Model) => !footed || old.rev === rev
+  const old = await use<Model | undefined>('readwrite', (models, footage) => {
+    const ask = models.get(id)
+    ask.onsuccess = () => ask.result && fits(ask.result) && write(ask.result, models, footage)
     return ask
   })
-  // Browsers clear out what they were not asked to keep.
-  navigator.storage?.persist?.().catch(() => {})
-  return saved as number
+  if (!old) throw new Adrift(trouble.gone)
+  if (!fits(old)) throw new Adrift(trouble.replaced)
 }
 
-/** Another name or anchor. One that was removed, maybe in another tab, does not come back by it. */
-export const change = (id: number, part: Partial<Omit<Model, 'id'>>) => use<Model | undefined>('readwrite', models => {
-  const ask = models.get(id)
-  ask.onsuccess = () => ask.result && models.put({ ...ask.result, ...part })
-  return ask
-})
+/** Keeps a clip, in place of the footage `rev` of an earlier one when `model` has its id. Resolves to its place. */
+export async function save({ id, rev, ...model }: Omit<Model, 'id'> & { id?: number }, clip: FileClip): Promise<{ id: number; rev: number }> {
+  if (id) await detach(clip)
+  const { name, slow, at, track, pictures } = clip
+  // Safari has none left where another tab removed the entry it came from. The rest is worth keeping.
+  const file = await clip.file.slice(0, 1).arrayBuffer().then(() => clip.file, () => new File([], name))
+  const kept: Kept = { name, file, slow, at, track, pictures: await Promise.all(pictures.map(p => p.arrayBuffer())) }
+  const entry = { ...model, rev: Math.random() }
+  if (id) await rewrite(id, rev, true, (_, models, footage) => {
+    models.put({ ...entry, id })
+    footage.put(kept, id!)
+  })
+  else id = await use('readwrite', (models, footage) => {
+    const ask = models.add(entry)
+    ask.onsuccess = () => footage.put(kept, ask.result)
+    return ask
+  }) as number
+  // Browsers clear out what they were not asked to keep.
+  navigator.storage?.persist?.().catch(() => {})
+  return { id, rev: entry.rev }
+}
+
+/** Another name, or another anchor in the footage `rev`. */
+export const change = (id: number, part: Pick<Partial<Model>, 'name' | 'anchor'>, rev?: number) => rewrite(id, rev, 'anchor' in part, (old, models) => models.put({ ...old, ...part }))
 
 /** With the name and the anchor of this moment: another tab may have changed them since the list was read. */
-export async function open(id: number): Promise<{ clip: FileClip; name: string; anchor?: number }> {
+export async function open(id: number): Promise<{ clip: FileClip; name: string; anchor?: number; rev?: number }> {
   let ask: IDBRequest<Model | undefined>
   const kept = await use<Kept | undefined>('readonly', (models, footage) => {
     ask = models.get(id)
@@ -85,7 +103,9 @@ export async function open(id: number): Promise<{ clip: FileClip; name: string; 
   })
   const model = ask!.result
   if (!kept || !model) throw new MediaError(trouble.gone)
-  return { clip: fileClip({ ...kept, pictures: kept.pictures.map(p => new Blob([p], { type: 'image/jpeg' })) }), name: model.name, anchor: model.anchor }
+  const { name, anchor, rev } = model
+  // An anchor outside of the footage would keep it from ever opening again. Without one it is found anew.
+  return { clip: fileClip({ ...kept, pictures: kept.pictures.map(p => new Blob([p], { type: 'image/jpeg' })) }), name, anchor: anchor !== undefined && inside(kept.track, anchor) ? anchor : undefined, rev }
 }
 
 /** `shown`: the clip that came from it, if it is on show. */

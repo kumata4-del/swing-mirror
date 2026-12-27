@@ -92,7 +92,7 @@ test('the release set by hand stays there, and the other phases follow', () => {
     }
     assert.deepEqual(analyze(track, own.auto), own)
     for (const by of [-2, 2]) assert.notDeepEqual(analyze(track, own.auto + by).values, own.values)
-    for (const k of [-Infinity, -1, 0, last, last + 1, Infinity, NaN]) assert.throws(() => pitching.analyze(track, k), RangeError, String(k))
+    for (const k of [-Infinity, -1, 0, 0.5, 1.5, last - 0.5, last, last + 1, Infinity, NaN]) assert.throws(() => pitching.analyze(track, k), RangeError, String(k))
   }
 })
 
@@ -377,6 +377,13 @@ test('the notes say what limits the footage', () => {
   const says = (track: Track, ...starts: string[]) => assert.deepEqual(analyze(track).notes.map(n => starts.find(s => n.includes(s)) ?? n), starts)
   says(real('pitch-right-chest-30fps'), '1秒60コマ以上')
   says(real('pitch-left-back-30fps'), '背中側から', '1秒60コマ以上')
+  // Few pictures are another matter than an arm that is blurred in them.
+  for (const fps of [21, 15, 12, 10]) says(sample('ideal', fps, -1.7, 0.7), 'コマが少なく、腕の振りの途中が写っていません')
+  for (const fps of [100, 15]) {
+    const track = sample('ideal', fps, -1.7, 0.7)
+    says({ ...track, frames: track.frames.map(f => ({ ...f, p: f.p.map((q, i) => (i >= 13 && i <= 22 ? { ...q, v: 0.1 } : q)) })) }, '腕の振りがぶれて写り')
+  }
+  says(sample('ideal', 25, -1.7, 0.7), 'コマが少ない動画です')
   says({ ...good, frames: good.frames.slice(100) }, '投球の始まり')
   says({ ...good, frames: good.frames.slice(0, 185) }, '投球の終わり')
   // Somebody who only waves with both feet on the ground.

@@ -10,8 +10,9 @@ export interface Slot {
   anchor?: number
   /** The athlete, where a person gave a name. */
   name?: string
-  /** Its place in the library, once it is kept there. */
+  /** Its place in the library, once it is kept there, and which footage it has there. */
   id?: number
+  rev?: number
 }
 export type Pair = Record<Role, Slot>
 
