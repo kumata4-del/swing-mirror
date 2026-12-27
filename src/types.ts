@@ -32,7 +32,7 @@ export interface Facing {
 /** Frame index of every phase, by phase id. Never decreasing in phase order. */
 export type Phases = Record<string, number>
 
-/** Everything known about one swing, worked out from its track alone. The same for a track and its mirror image, except `facing` and `body.origin`. */
+/** Everything known about one movement, worked out from its track alone. The same for a track and its mirror image, except `facing` and `body.origin`. */
 export interface Analysis {
   facing: Facing
   phases: Phases
@@ -48,6 +48,8 @@ export interface Analysis {
   }
   /** Raw measurements by key, in the units shown to people. */
   values: Record<string, number>
+  /** Keys of the values this footage does not show. They are neither compared nor given to people. */
+  unseen?: string[]
   /** Speed of the traced point for the timeline, one number per frame, 0 to 1. */
   curve: number[]
   /** What the person should know about this footage, in Japanese. Empty when all is well. */
@@ -119,25 +121,45 @@ export interface Tool {
   turn: [number, number][]
 }
 
+/** A second joint whose path is worth seeing, and lines that show how it should stand. */
+export interface Joint {
+  /** What its path is called. */
+  label: string
+  at(frame: Frame, facing: Facing): { x: number; y: number; v?: number }
+  level: { label: string; lines(frame: Frame, facing: Facing): { x: number; y: number }[][] }
+}
+
 /** A sport is a folder under sports/ that exports one of these. */
 export interface Sport {
+  /** Its name in the address and in the database. */
+  id: string
   label: string
   phases: { id: string; label: string }[]
   /** The phase that sits at 0.00 s. */
   anchor: string
+  /** The phase the paths end with, where the analysis knows one more than the buttons. */
+  end?: { id: string; label: string }
   /** The shared timeline, seconds around the anchor. */
   window: [number, number]
   /** How many times slower than life the footage plays: 1, 2, 4 or 8. */
   guessSlow(track: Track): number
+  /** Puts what the pose model could not see in the pictures where it must have been. It keeps a low v and is drawn as an estimate. */
+  mend?(track: Track): Track
   /** Pass a frame to move the anchor by hand, and the other phases follow. The first, the last and any outside of the clip throw a RangeError. */
   analyze(track: Track, anchor?: number): Analysis
   compare(ideal: Analysis, self: Analysis): Metric[]
   /** At most three, most important first. Metrics close to the ideal give none. */
   advise(metrics: Metric[]): Advice[]
-  /** The point whose path is traced, for batting the grip. */
-  trace(frame: Frame): { x: number; y: number }
+  /** The point whose path is traced, for batting the grip. Where it is on one side of the body, only the facing tells which. */
+  trace(frame: Frame, facing?: Facing): { x: number; y: number; v?: number }
   traceLabel: string
-  tool: Tool
+  /** Marks the anchor on that path with the name of its phase. */
+  marked?: true
+  joint?: Joint
+  /** Missing where the hands do not hold one thing together. */
+  tool?: Tool
+  /** How far the movement reaches behind the ground point, before it and above it, in standing heights. */
+  room?: { behind: number; ahead: number; above: number }
   demos: Demo[]
 }
 

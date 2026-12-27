@@ -27,7 +27,7 @@ export function icon(name: string): SVGSVGElement {
 
 export const press = (button: Element, on: boolean) => button.setAttribute('aria-pressed', String(on))
 
-export const phaseLabel = (sport: Sport, id: string) => sport.phases.find(p => p.id === id)!.label
+export const phaseLabel = (sport: Sport, id: string) => [...sport.phases, sport.end].find(p => p?.id === id)!.label
 
 /** Seconds around the anchor, always the same width: −0.32, 0.00, +0.40. */
 export function signed(value: number, digits = 2): string {

@@ -27,14 +27,13 @@ function surface(canvas: HTMLCanvasElement): { ctx: Ctx; w: number; h: number } 
 }
 
 export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayOptions, onFrame: (role: Role, when: string, free: boolean) => void) {
-  const [from, to] = sport.window
-  const zero = phaseLabel(sport, sport.anchor)
+  let from = 0, to = 0, zero = ''
   const time = $('time'), seek = $<HTMLInputElement>('seek')
-  const phases = new Map(sport.phases.map(p => [p.id, el('button', { type: 'button', onclick: () => jump(p.id) }, p.label)]))
+  let phases = new Map<string, HTMLButtonElement>()
   const speeds = new Map(SPEEDS.map(s => [s, el('button', { type: 'button', onclick: () => setSpeed(s) }, `${s === 1 ? '1.0' : s}x`)]))
   let sides: Sides
   let view: View = 'side'
-  let t = from
+  let t = 0
   let speed = 0.25
   let loop = true
   let playing = false
@@ -153,10 +152,21 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
     away = 0
   }
 
-  $('phases').append(...phases.values())
+  /** The buttons and the timeline for that sport. Its first two sides have to follow at once. */
+  function use(next: Sport) {
+    sport = next
+    ;[from, to] = sport.window
+    zero = phaseLabel(sport, sport.anchor)
+    phases = new Map(sport.phases.map(p => [p.id, el('button', { type: 'button', onclick: () => jump(p.id) }, p.label)]))
+    $('phases').replaceChildren(...phases.values())
+    Object.assign(seek, { min: from, max: to })
+    hold = null
+    t = from
+  }
+
+  use(sport)
   $('speed').append(...speeds.values())
   setSpeed(speed)
-  Object.assign(seek, { min: from, max: to })
   seek.oninput = () => go(Number(seek.value))
   $('play').onclick = () => setPlaying(!playing)
   $('back').onclick = () => step(-1)
@@ -207,6 +217,7 @@ export function createPlayer(sport: Sport, surfaces: Surfaces, options: OverlayO
   for (const canvas of [surfaces.ideal, surfaces.self, surfaces.both, time]) sizes.observe(canvas)
 
   return {
+    use,
     show(next: Sides) {
       sides = next
       sides.ideal.clip.onload = sides.self.clip.onload = request

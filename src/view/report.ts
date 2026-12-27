@@ -1,3 +1,4 @@
+import { BRAND } from '../brand.ts'
 import { difference, shown } from '../core/score.ts'
 import { COLOR, FONT } from '../theme.ts'
 import type { Advice, Ctx, Metric, Side, Sport } from '../types.ts'
@@ -50,7 +51,7 @@ export async function renderReport(canvas: HTMLCanvasElement, r: Report): Promis
     ctx.lineTo(LEFT + 14 + sign * 14, 52)
     ctx.fill()
   }
-  const brand = write('SwingMirror', LEFT + 40, 51, DIGITS(34))
+  const brand = write(BRAND, LEFT + 40, 51, DIGITS(34))
   write(r.sport.label, LEFT + 40 + brand + 18, 50, BOLD(18), COLOR.dim)
   write(r.date.toLocaleDateString('ja-JP', { dateStyle: 'long' }), TABLE - 44, 50, PLAIN(18), COLOR.dim, 'right')
 
@@ -65,7 +66,7 @@ export async function renderReport(canvas: HTMLCanvasElement, r: Report): Promis
     const name = write(fit(s.name, PANEL.w - 70, BOLD(20)), x, PANEL.y - 12, BOLD(20), COLOR[s.role])
     // Beside a name it says whose picture this is, and that is worth more than the name of a file.
     write(fit(!n && s.name !== 'お手本' ? 'お手本' : s.clip.name, PANEL.w - name - 24, PLAIN(17)), x + name + 12, PANEL.y - 13, PLAIN(17), COLOR.dim)
-    drawPanel(ctx, { x, y: PANEL.y, w: PANEL.w, h: PANEL.h }, s, frame(s), { picture: true, bones: true, tool: true, trace: true, headLine: true }, r.sport, true)
+    drawPanel(ctx, { x, y: PANEL.y, w: PANEL.w, h: PANEL.h }, s, frame(s), { picture: true, bones: true, tool: true, trace: true, joint: true, level: true, headLine: true }, r.sport, true)
   })
   const seam = LEFT + PANEL.w + PANEL.gap / 2, foot = PANEL.y + PANEL.h
   const phase = r.sport.phases.find(p => p.id === r.sport.anchor)!.label

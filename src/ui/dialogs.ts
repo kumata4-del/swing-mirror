@@ -25,7 +25,7 @@ export function reportDialog(blob: Blob, name: string): void {
   const file = new File([blob], name, { type: blob.type })
   const share = matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })
   const dialog = modal('レポート', [
-    el('img', { src: url, alt: 'お手本と自分の比較、6つの指標、改善ポイントをまとめたレポート', width: 1600, height: 900 }),
+    el('img', { src: url, alt: 'お手本と自分の比較、指標、改善ポイントをまとめたレポート', width: 1600, height: 900 }),
     el('div', { className: 'row' },
       el('a', { className: 'button primary', href: url, download: name }, 'PNGを保存'),
       share && el('button', { type: 'button', className: 'plain', onclick: () => navigator.share({ files: [file] }).catch(() => {}) }, '共有'),

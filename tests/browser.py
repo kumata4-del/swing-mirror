@@ -4,6 +4,7 @@
 
 play: demos, player, both views, layers, mirror, hand-made sync, report. files: two uploaded videos, bad files, offline.
 models: a video as the ideal, its name, kept, back after a reload with one press, removed, no room, no storage.
+pitch: the other sport, from its address to its report.
 --shots DIR keeps pictures to look at. Needs: pip install playwright, Google Chrome, ffmpeg, npm run build.
 """
 import base64
@@ -30,6 +31,9 @@ OVERFLOW = """() => {
     if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.overflowX !== 'visible' && row !== e && s.textOverflow !== 'ellipsis') bad.push(`cut ${name}`)
     if (e.matches('button, select, a.button, #layers label') && (r.height < 35.5 || r.width < 35.5)) bad.push(`small ${name} ${Math.round(r.width)}x${Math.round(r.height)}`)
   }
+  // The head of the page keeps the height the rest of it counts on.
+  const head = document.querySelector('.top'), end = head.getBoundingClientRect().bottom
+  for (const e of head.children) if (e.getBoundingClientRect().bottom > end + 1) bad.push(`below the head: ${e.id || e.className}`)
   // The ground is at 92 % of a picture, the ankles a little above it. No name may lie on them.
   for (const pane of document.querySelectorAll('.pane:not(.both)')) {
     const [name, picture] = ['figcaption', 'canvas'].map(e => pane.querySelector(e).getBoundingClientRect())
@@ -37,6 +41,8 @@ OVERFLOW = """() => {
   }
   return bad
 }"""
+
+BRAND = re.search(r"BRAND = '(.+?)'", (ROOT / "src/brand.ts").read_text("utf-8"))[1]
 
 # How much of a canvas is teal and orange, where the middle of each colour is (0 to 1 from the left), and a 24 by 24 miniature.
 # It reads a copy: reading the canvas itself would make Chrome complain and paint it without the graphics card from then on.
@@ -79,12 +85,30 @@ STILL = """() => new Promise(done => {
   requestAnimationFrame(look)
 })"""
 
+# How much of the middle of a small picture is bright: the uniform and the skin before a dark room.
+FACE = """async e => {
+  await e.decode()
+  const c = new OffscreenCanvas(48, 48).getContext('2d')
+  c.drawImage(e, 24, 24, 48, 48, 0, 0, 48, 48)
+  const d = c.getImageData(0, 0, 48, 48).data
+  return d.filter((v, i) => i % 4 === 0 && v + d[i + 1] + d[i + 2] > 330).length / 2304
+}"""
+
 # Files dropped on the picture of the ideal.
 DROP = """files => {
   const dataTransfer = new DataTransfer()
   for (const [name, data] of files) dataTransfer.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name))
   document.querySelector('.pane.ideal canvas').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
 }"""
+
+
+# Nothing is being analysed any more, and that shows a video of one's own is in. A message for the person stops the check at once.
+DONE = """which => {
+  const bad = [...document.querySelectorAll('.pane [role=alert]')].find(e => e.getClientRects().length)
+  if (bad) throw Error(bad.textContent)
+  return [...document.querySelectorAll('.busy')].every(b => b.hidden) && !!document.querySelector(which)
+}"""
+MINE, IDEAL = "#sets button:last-child:not([hidden])", ".pane.ideal.own"
 
 
 def same(a, b):
@@ -141,6 +165,20 @@ class Test:
         return self.page.locator(".metrics .score").all_inner_texts()
 
 
+def pace(s: Test, label):
+    """How fast it plays at that speed, by the page's own clock."""
+    page = s.page
+    page.click(f"#speed button:has-text('{label}')")
+    page.evaluate("() => { const s = document.getElementById('seek'); s.value = -0.75; s.dispatchEvent(new Event('input')) }")
+    page.click("#play")
+    moved, passed = page.evaluate("""() => new Promise(done => {
+      const seek = document.getElementById('seek'); let t0 = 0, v0 = 0
+      const step = now => { if (!t0) { t0 = now; v0 = +seek.value } else if (now - t0 > 500) return done([+seek.value - v0, (now - t0) / 1000]); requestAnimationFrame(step) }
+      requestAnimationFrame(() => requestAnimationFrame(step)) })""")
+    page.click("#play")
+    return moved / passed
+
+
 def play(s: Test):
     page = s.page
     page.wait_for_selector("#result h3")
@@ -149,15 +187,8 @@ def play(s: Test):
 
     # Speeds, measured against the page's own clock.
     for label, speed in (("0.1x", 0.1), ("0.25x", 0.25), ("0.5x", 0.5), ("1.0x", 1.0)):
-        page.click(f"#speed button:has-text('{label}')")
-        page.evaluate("() => { const s = document.getElementById('seek'); s.value = -0.75; s.dispatchEvent(new Event('input')) }")
-        page.click("#play")
-        moved, passed = page.evaluate("""() => new Promise(done => {
-          const seek = document.getElementById('seek'); let t0 = 0, v0 = 0
-          const step = now => { if (!t0) { t0 = now; v0 = +seek.value } else if (now - t0 > 500) return done([+seek.value - v0, (now - t0) / 1000]); requestAnimationFrame(step) }
-          requestAnimationFrame(() => requestAnimationFrame(step)) })""")
-        s.check(f"plays at {label}", abs(moved / passed - speed) < 0.12 * speed + 0.03, f"{moved / passed:.3f}")
-        page.click("#play")
+        moved = pace(s, label)
+        s.check(f"plays at {label}", abs(moved - speed) < 0.12 * speed + 0.03, f"{moved:.3f}")
     still = s.t()
     page.wait_for_timeout(120)
     s.check("pause stands still", s.t() == still)
@@ -399,12 +430,186 @@ def report(s: Test, name):
         page.click("dialog a[download]")
     data = pathlib.Path(info.value.path()).read_bytes()
     size = struct.unpack(">II", data[16:24])
-    s.check("report is a 1600x900 PNG", data[:4] == b"\x89PNG" and size == (1600, 900) and re.fullmatch(r"swingmirror-\d{4}-\d\d-\d\d\.png", info.value.suggested_filename), (size, len(data), info.value.suggested_filename))
+    s.check("report is a 1600x900 PNG", data[:4] == b"\x89PNG" and size == (1600, 900) and re.fullmatch(re.escape(BRAND.lower()) + r"-\d{4}-\d\d-\d\d\.png", info.value.suggested_filename), (size, len(data), info.value.suggested_filename))
     if s.shots:
         (s.shots / f"{s.view}_{name}.png").write_bytes(data)
     page.click("dialog button:has-text('閉じる')")
     s.settle()
     s.check("dialog closes", page.locator("dialog").count() == 0)
+
+
+def pitch(s: Test, videos: pathlib.Path):
+    """The other sport: the way to it and back, its demos, its layers, the release by hand, two videos, an ideal of its own and the report."""
+    page = s.page
+    page.wait_for_selector("#result h3")
+    root = page.url.split("?")[0]
+    chosen = lambda: page.locator("#sport [aria-pressed=true]").inner_text()
+    kept = page.locator(".model .pick")
+    auto = page.locator(".pane.self .tune button:has-text('自動に戻す')")
+    numbers = lambda: page.inner_text(".metrics")
+
+    # One press there and one back, and each sport is as it was left.
+    page.click("#sets button:has-text('ドアスイング')")
+    page.keyboard.press("4")
+    s.settle()
+    swing = numbers()
+    s.check("the page opens with batting", (chosen(), page.title()) == ("バッティング", f"{BRAND} お手本と比べて直すバッティング"), page.title())
+    s.fits("batting")
+    s.shot("batting")
+    page.click("#sport button:has-text('ピッチング')")
+    page.keyboard.press("5")
+    s.settle()
+    s.check("one press leads to pitching", (chosen(), page.title(), "sport=pitching" in page.url, s.t()) == ("ピッチング", f"{BRAND} お手本と比べて直すピッチング", True, 0), page.url)
+    page.click("#sets button:has-text('前脚の壁')")
+    page.click("#sport button:has-text('バッティング')")
+    page.keyboard.press("4")
+    s.settle()
+    s.check("and one press back, to what was open there", (chosen(), page.locator("#sets [aria-pressed=true]").inner_text(), numbers(), "sport=" in page.url) == ("バッティング", "ドアスイング", swing, False), page.url)
+    page.click("#sport button:has-text('ピッチング')")
+    s.check("the same in the other direction", page.locator("#sets [aria-pressed=true]").inner_text() == "前脚の壁")
+
+    # The addresses that open with pitching.
+    for address, demo in (("?sport=pitching", "肘下がり"), ("pitching.html", "肘下がり"), ("pitching.html?demo=early", "体の開き"), ("?sport=pitching&demo=early", "体の開き")):
+        page.goto(root + address)
+        page.wait_for_selector("#result h3")
+        s.check(f"{address} opens with pitching", (chosen(), page.locator("#sets [aria-pressed=true]").inner_text()) == ("ピッチング", demo), page.url)
+    page.goto(root + "pitching.html")
+    page.wait_for_selector("#result h3")
+    s.check("starts playing by itself", page.get_attribute("#play", "aria-label") == "一時停止")
+
+    for label, speed in (("0.1x", 0.1), ("0.25x", 0.25), ("0.5x", 0.5), ("1.0x", 1.0)):
+        moved = pace(s, label)
+        s.check(f"plays at {label}", abs(moved - speed) < 0.12 * speed + 0.03, f"{moved:.3f}")
+    page.click("#speed button:has-text('0.25x')")
+    for name in ("セット", "足上げ", "着地", "最大外旋", "リリース"):
+        s.phase(name)
+        s.settle()
+        s.check(f"jump to {name}", page.get_attribute(f"#phases button:has-text('{name}')", "aria-pressed") == "true", page.locator(".when").all_inner_texts())
+        s.shot(f"phase_{name}")
+    s.check("the release is 0.00", s.t() == 0)
+
+    first = {"肘下がり": ("elbow", "お手本より肘が下がっている"), "体の開き": ("early", "体の開き"), "前脚の壁": ("knee", "前ひざ")}
+    for tab, (name, words) in first.items():
+        page.click(f"#sets button:has-text('{tab}')")
+        page.keyboard.press("5")
+        s.settle()
+        titles = s.titles()
+        s.check(f"demo {tab}", len(titles) == 3 and words in titles[0] and 0 < s.total() < 90 and page.locator(".notes").count() == 0 and f"demo={name}" in page.url, f"{s.total()} {titles} {s.scores()}")
+        s.fits(tab)
+        s.shot(f"demo_{tab}")
+        s.shot(f"demo_{tab}_full", full=True)
+    page.click("#sets button >> nth=0")
+    page.keyboard.press("5")
+
+    if page.is_visible(".layers-open"):
+        page.click(".layers-open")
+        s.fits("layers open")
+        s.shot("layers")
+    before = s.look("self")
+    names = page.locator("#layers label").all_inner_texts()
+    s.check("the layers of pitching", [n.strip() for n in names] == ["映像", "骨格", "手首の軌道", "肘の軌道", "肘の高さ", "頭の基準線"], names)
+    for i, name in enumerate(names):
+        box = page.locator("#layers input").nth(i)
+        box.uncheck()
+        off = s.look("self")
+        box.check()
+        s.check(f"layer {name.strip()}", not same(off, before) and same(s.look("self"), before))
+    if page.is_visible(".layers-open"):
+        page.keyboard.press("Escape")
+
+    page.click("[data-view=overlay]")
+    page.keyboard.press("5")
+    both = s.look("both")
+    s.check("overlay shows both", both["ideal"] > 300 and both["self"] > 300, counts(both))
+    s.fits("overlay")
+    s.shot("overlay")
+
+    # The release by hand.
+    page.click("#tune")
+    s.settle()
+    s.fits("tuning")
+    s.shot("tune")
+    tune, why, sums = page.locator(".pane.self .tune button"), page.locator(".pane.self .why"), numbers()
+    tune.nth(1).click()
+    s.check("one frame later", "＋1コマ" in auto.inner_text(), auto.inner_text())
+    tune.nth(0).click()
+    tune.nth(0).click()
+    s.check("one frame earlier", "−1コマ" in auto.inner_text() and numbers() != sums, auto.inner_text())
+    auto.click()
+    page.click("#next")
+    page.click("#next")
+    s.check("the button says what it does", "このコマをリリースに" in tune.nth(2).inner_text(), tune.nth(2).inner_text())
+    tune.nth(2).click()
+    s.settle()
+    s.check("this frame becomes the release", "＋" in auto.inner_text() and s.t() == 0 and numbers() != sums, auto.inner_text())
+    auto.click()
+    for phase, key in (("セット", "back"), ("最大外旋", "next")):
+        s.phase(phase)
+        page.evaluate("key => { for (let n = 0; n < 250; n++) document.getElementById(key).click(); document.querySelectorAll('.pane.self .tune button')[2].click() }", key)
+        s.settle()
+        covered = page.evaluate(COVERED, ".pane.self .why")
+        s.check(f"the end of the footage cannot be the release: {phase}", tune.nth(2).is_disabled() and why.inner_text() == "最初と最後のコマは選べません" and not auto.is_visible() and not covered, (why.inner_text(), covered))
+        s.shot(f"end_{phase}")
+    s.check("the numbers are the automatic ones again", numbers() == sums)
+    page.click("#tune")
+    page.keyboard.press("5")
+    report(s, "report")
+
+    if s.view == "pc":
+        for size in ((1280, 720), (1024, 768), (768, 1024), (600, 960), (667, 375), (568, 320), (412, 400), (360, 740), (320, 568)):
+            page.set_viewport_size(dict(zip(("width", "height"), size)))
+            for mode in ("overlay", "side"):
+                page.click(f"[data-view={mode}]")
+                s.settle()
+                s.fits(f"{mode} at {size[0]}x{size[1]}")
+                s.shot(f"{mode}_{size[0]}x{size[1]}")
+        page.set_viewport_size(dict(zip(("width", "height"), VIEWS["pc"])))
+
+    # Two videos, the athlete filmed from the other side of the plate.
+    page.set_input_files(".pane.ideal input[type=file]", videos / "ideal.mp4")
+    page.set_input_files(".pane.self input[type=file]", videos / "elbow.webm")
+    page.wait_for_function(DONE, arg=MINE, timeout=150000)
+    page.keyboard.press("5")
+    s.settle()
+    s.check("two files analysed, and the fault found", page.locator(".file").all_inner_texts() == ["ideal.mp4", "elbow.webm"] and "お手本より肘が下がっている" in s.titles(), f"{s.total()} {s.titles()} {page.locator('.notes li').all_inner_texts()}")
+    s.check("the athlete is mirrored to face the same way", page.locator(".pane:not(.both) .tools [aria-pressed=true]").count() == 1 and page.locator(".pane.self .tools [aria-pressed=true]").count() == 1)
+    s.fits("own videos")
+    s.shot("mine")
+    s.shot("mine_full", full=True)
+    # The fourth tab, for the videos, makes the head as full as it gets.
+    for size in ((768, 1024), (600, 960), (568, 320), (320, 568)) if s.view == "pc" else ():
+        page.set_viewport_size(dict(zip(("width", "height"), size)))
+        s.settle()
+        s.fits(f"own videos at {size[0]}x{size[1]}")
+        s.shot(f"mine_{size[0]}x{size[1]}")
+    page.set_viewport_size(dict(zip(("width", "height"), VIEWS[s.view])))
+
+    # An ideal with a name belongs to its sport.
+    page.locator(".pane.ideal .who").fill("山本投手")
+    page.keyboard.press("Enter")
+    page.click(".keep")
+    kept.wait_for(state="visible")
+    s.check("the ideal is kept", kept.all_inner_texts() == ["山本投手"])
+    small = kept.locator("img").evaluate(FACE)
+    s.check("its picture shows the pitcher", small > 0.12, small)
+    sums = numbers()
+    s.fits("kept")
+    s.shot("kept")
+    report(s, "mine_report")
+    page.click("#sport button:has-text('バッティング')")
+    s.settle()
+    s.check("batting has nothing of it", not page.is_visible("#shelf") and kept.count() == 0 and page.locator(".file").all_inner_texts()[0] != "ideal.mp4", page.locator(".file").all_inner_texts())
+    page.click("#sport button:has-text('ピッチング')")
+    s.settle()
+    s.check("and pitching still has it", kept.all_inner_texts() == ["山本投手"] and numbers() == sums and page.locator(".file").all_inner_texts() == ["ideal.mp4", "elbow.webm"])
+    page.reload()
+    kept.wait_for(state="visible")
+    kept.first.click()
+    page.wait_for_function("() => document.querySelector('.who').value === '山本投手'")
+    page.keyboard.press("5")
+    s.settle()
+    s.check("one press after a reload brings it back", kept.first.get_attribute("aria-pressed") == "true" and page.inner_text(".total h2").replace("\n", "") == "山本投手との一致度", page.inner_text(".total h2"))
+    s.shot("back")
 
 
 def files(s: Test, videos: pathlib.Path):
@@ -431,8 +636,7 @@ def files(s: Test, videos: pathlib.Path):
     s.settle()
     s.fits("analysing")
     s.shot("busy")
-    done = "() => [...document.querySelectorAll('.busy')].every(b => b.hidden) && !document.querySelector('#sets button:last-child').hidden"
-    page.wait_for_function(done, timeout=150000)
+    page.wait_for_function(DONE, arg=MINE, timeout=150000)
     s.check("two files analysed, and the fault found", page.locator(".file").all_inner_texts() == ["ideal.mp4", "lunge.webm"] and "頭が前へ" in s.titles()[0], f"{time.monotonic() - began:.1f} s, {s.total()} {s.titles()} {page.locator('.notes li').all_inner_texts()}")
     # The notice of the mirrored side has a row of its own, whatever else is on the page.
     for name, on, off in (("side by side", None, None), ("tuning", "#tune", "#tune"), ("overlay", "[data-view=overlay]", "[data-view=side]")):
@@ -475,7 +679,7 @@ def files(s: Test, videos: pathlib.Path):
     # tools/make_videos.ts lets the athlete stand for 1.2 s, and the drawn swing begins 1.35 s before contact.
     at, speed = retake("2")
     s.check("contact and speed of the uploaded swing", abs(at - 2.55) < 0.07 and speed == "1", (at, speed))
-    page.wait_for_function(done, timeout=90000)
+    page.wait_for_function(DONE, arg=MINE, timeout=90000)
     slowed = tempo.inner_text()
     s.check("slow motion by hand changes the tempo", slowed != before, [before, slowed])
     notes = page.locator(".notes li").all_inner_texts()
@@ -504,7 +708,7 @@ def files(s: Test, videos: pathlib.Path):
     s.check("opens offline", len(s.titles()) == 3)
     clip = base64.b64encode((videos / "lunge.webm").read_bytes()).decode()
     page.evaluate(DROP, [["first.webm", clip], ["second.webm", clip]])
-    page.wait_for_function(done, timeout=90000)
+    page.wait_for_function(DONE, arg=MINE, timeout=90000)
     s.check("analyses offline, two files dropped at once", page.locator(".file").all_inner_texts() == ["first.webm", "second.webm"] and s.titles() == [], s.titles())
     s.check("two swings from the same side stay as filmed", mirrored.count() == 0)
     page.context.set_offline(False)
@@ -545,12 +749,11 @@ def models(s: Test, videos: pathlib.Path):
         page.click("[data-view=side]")
 
     # The ideal alone: the demo stays as the athlete.
-    done = "() => [...document.querySelectorAll('.busy')].every(b => b.hidden) && document.querySelector('.pane.ideal').classList.contains('own')"
     # Meanwhile the page always has some small thing to do. Whatever waits for an idle moment then takes a second, and there are more than a hundred pictures.
     page.evaluate("() => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => window.rest || port2.postMessage(0); port2.postMessage(0) }")
     began = time.monotonic()
     page.set_input_files(".pane.ideal input[type=file]", videos / "ideal.mp4")
-    page.wait_for_function(done, timeout=150000)
+    page.wait_for_function(DONE, arg=IDEAL, timeout=150000)
     took = time.monotonic() - began
     page.evaluate("() => { window.rest = true }")
     s.check("the analysis does not wait for the page to be idle", took < 60, f"{took:.1f} s")
@@ -623,7 +826,7 @@ def models(s: Test, videos: pathlib.Path):
     s.fits("after a reload")
     s.shot("reloaded")
     pick.first.click()
-    page.wait_for_function(done)
+    page.wait_for_function(DONE, arg=IDEAL)
     page.keyboard.press("4")
     s.settle()
     s.check("one press after a reload brings back the name, the contact set by hand and the numbers", (who.input_value(), auto.text_content(), page.inner_text(".metrics")) == ("大谷選手", moved, numbers), (who.input_value(), auto.text_content(), moved))
@@ -651,7 +854,7 @@ def models(s: Test, videos: pathlib.Path):
     page.wait_for_function("() => document.querySelector('.mix .ideal').textContent === 'お手本'")
     page.click("[data-view=side]")
     pick.first.click()
-    page.wait_for_function(done)
+    page.wait_for_function(DONE, arg=IDEAL)
     report(s, "named_report")
 
     # Removed only after a second word, and still on show, so that it can be kept again.
@@ -677,27 +880,32 @@ def models(s: Test, videos: pathlib.Path):
     s.fits("no storage")
 
 
+HALVES = {"play": lambda s, _: play(s), "files": files, "models": models, "pitch": pitch}
+
+
 def main():
     views, half = sys.argv[1].split(","), sys.argv[2]
     shots = pathlib.Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
-    assert set(views) <= set(VIEWS) and half in ("play", "files", "models")
+    assert set(views) <= set(VIEWS) and half in HALVES
     failed = 0
     with tempfile.TemporaryDirectory() as folder:
         videos = pathlib.Path(folder)
         if half != "play":
-            subprocess.run(["node", str(ROOT / "tools/make_videos.ts"), str(videos)], check=True)
+            subprocess.run(["node", str(ROOT / "tools/make_videos.ts"), str(videos), "pitching" if half == "pitch" else "batting"], check=True)
         with site() as url, chrome() as browser:
             for view in views:
                 began = time.monotonic()
                 page, trouble = open_page(browser, url, view)
                 s = Test(page, view, shots)
                 try:
-                    play(s) if half == "play" else (files if half == "files" else models)(s, videos)
+                    HALVES[half](s, videos)
                 except Exception as e:
                     s.shot("stopped")
                     s.check("runs to the end", False, e)
+                # Chrome takes it from a page whose drawing crashed the graphics process. No video can be analysed then.
+                s.check("the graphics context is still there", page.evaluate("() => !!document.createElement('canvas').getContext('webgl2')"))
                 s.check("no errors, no requests to other sites", not trouble, trouble[:8] if trouble else "")
                 print(f"{view} {half}: {len(s.failed)} failed, {time.monotonic() - began:.0f} s in Chrome", flush=True)
                 failed += len(s.failed)

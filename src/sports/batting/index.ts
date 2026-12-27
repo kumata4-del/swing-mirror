@@ -1,6 +1,6 @@
 import { foot, ground, other, stature } from '../../core/body.ts'
 import { hips } from '../../core/landmarks.ts'
-import type { Analysis, Sport, Track } from '../../types.ts'
+import type { Analysis, Sport, Tool, Track } from '../../types.ts'
 import { advise } from './advice.ts'
 import { demos } from './demo/index.ts'
 import { compare, measure } from './measures.ts'
@@ -61,7 +61,8 @@ function notes(track: Track, { facing, load, contact, follow }: Swing, values: A
   ].filter(note => note !== false).slice(0, 2)
 }
 
-export const batting: Sport = {
+export const batting: Sport & { tool: Tool } = {
+  id: 'batting',
   label: 'バッティング',
   phases: [
     { id: 'stance', label: '構え' },

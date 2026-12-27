@@ -1,20 +1,5 @@
-import type { Advice, Metric, Reading } from '../../types.ts'
-
-type Card = Omit<Advice, 'metric' | 'phase' | 'gap'> & { gap(r: Reading): string }
-
-/** Hands both numbers and their difference to a sentence, with enough decimals to tell them apart and a word in place of a minus sign. */
-function say({ ideal, self, digits }: Reading, text: (ideal: string, self: string, diff: string) => string, plus = '', minus = 'マイナス'): string {
-  while (ideal !== self && +ideal.toFixed(digits) === +self.toFixed(digits)) digits++
-  const [a, b] = [+ideal.toFixed(digits), +self.toFixed(digits)]
-  const word = (v: number) => (v < 0 ? minus : plus) + Math.abs(v).toFixed(digits)
-  return text(word(a), word(b), Math.abs(b - a).toFixed(digits))
-}
-
-/** A share of standing height as a length anyone can picture. */
-function tall(percent: string): string {
-  const cm = +percent * 1.7
-  return `身長170cmなら${cm < 1 ? '1cm未満' : `約${Math.round(cm)}cm`}の差です。`
-}
+import { say, tall, topThree, type Card } from '../../core/cards.ts'
+import type { Metric, Reading } from '../../types.ts'
 
 const headWay = (r: Reading) => say(r, (a, b, d) => `構えてから打つまでに、お手本の頭は${a}%、自分は${b}%動いています。${tall(d)}`, '投手側へ身長の', '捕手側へ身長の')
 const hipWay = (r: Reading) => say(r, (a, b, d) => `着地から打つまでに、お手本の腰は${a}%、自分は${b}%動いています。${tall(d)}`, '投手側へ身長の', '捕手側へ身長の')
@@ -173,12 +158,4 @@ const CARDS: Record<string, Card> = {
   },
 }
 
-/** At most three cards, the largest gap first. Below 0.35 a swing counts as the same as the ideal. */
-export function advise(metrics: Metric[]): Advice[] {
-  const order = Object.keys(CARDS)
-  return metrics
-    .filter(m => m.gap >= 0.35)
-    .sort((a, b) => b.gap - a.gap || order.indexOf(a.cause) - order.indexOf(b.cause))
-    .slice(0, 3)
-    .map(m => ({ ...CARDS[m.cause], metric: m.id, phase: m.phase, gap: CARDS[m.cause].gap(m.main) }))
-}
+export const advise = (metrics: Metric[]) => topThree(CARDS, metrics)

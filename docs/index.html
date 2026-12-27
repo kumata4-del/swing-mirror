@@ -4,12 +4,21 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; img-src 'self' blob: data:; media-src blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SwingMirror お手本と比べて直すバッティング</title>
+<title>FormMirror お手本と比べて直すバッティング</title>
 <meta name="description" content="お手本と自分のスイング動画をインパクトでそろえて比べ、直すところを3つ教えます。動画は端末の外に出ません。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FormMirror">
+<meta property="og:title" content="FormMirror お手本と比べて直すバッティング">
+<meta property="og:description" content="お手本と自分のスイング動画をインパクトでそろえて比べ、直すところを3つ教えます。動画は端末の外に出ません。">
+<meta property="og:url" content="https://kumata4-del.github.io/swing-mirror/">
+<meta property="og:image" content="https://kumata4-del.github.io/swing-mirror/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d1117">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="./assets/index-BS6GHKxa.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CZPq9IBZ.css">
+  <script type="module" crossorigin src="./assets/index-C-LGlwoi.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CUF-TJLG.css">
 </head>
 <body>
 <svg hidden>
@@ -24,7 +33,8 @@
 </svg>
 
 <header class="top">
-  <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ideal" d="M10.5 3v18H2z"/><path class="self" d="M13.5 3v18H22z"/></svg><span>SwingMirror</span></h1>
+  <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ideal" d="M10.5 3v18H2z"/><path class="self" d="M13.5 3v18H22z"/></svg><span>FormMirror</span></h1>
+  <div class="seg" id="sport" role="group" aria-label="競技"></div>
   <div class="tabs" id="sets" role="group" aria-label="比べる動画"></div>
   <p class="private">動画はこの端末の外に出ません</p>
 </header>
@@ -38,7 +48,7 @@
       </div>
       <button type="button" class="quiet layers-open" popovertarget="layers">表示</button>
       <div class="layers" id="layers" popover role="group" aria-label="表示するもの"></div>
-      <button type="button" class="quiet" id="tune" title="インパクトの位置を直す" aria-pressed="false">ずれを直す</button>
+      <button type="button" class="quiet" id="tune" aria-pressed="false">ずれを直す</button>
     </div>
 
     <div class="models">

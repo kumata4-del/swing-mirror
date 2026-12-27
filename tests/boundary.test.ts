@@ -8,17 +8,19 @@ const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: 'ut
 test('the shared parts do not know which sport they serve', () => {
   for (const file of ['core', 'media', 'view', 'ui'].flatMap(d => files(join('src', d))).concat('src/types.ts', 'src/pair.ts', 'src/main.ts')) {
     const code = readFileSync(file, 'utf8')
-    assert.doesNotMatch(code, /from '[^']*sports\/batting/, file)
+    assert.doesNotMatch(code, /from '[^']*sports\/(batting|pitching)/, file)
     assert.doesNotMatch(code, /phases\.(stance|load|stride|contact|follow)|'(stance|load|stride|contact|follow)'/, `${file} names a batting phase`)
+    assert.doesNotMatch(code, /phases\.(set|lift|land|cock|release)|'(set|lift|land|cock|release)'/, `${file} names a pitching phase`)
     assert.doesNotMatch(code, /打|スイング|グリップ|バット|インパクト/, `${file} speaks of batting`)
+    assert.doesNotMatch(code, /投|ピッチ|リリース|肘|手首|グラブ/, `${file} speaks of pitching`)
   }
 })
 
 test('a sport only uses the shared core and its own folder', () => {
-  for (const file of files('src/sports/batting')) {
+  for (const sport of ['batting', 'pitching']) for (const file of files(`src/sports/${sport}`)) {
     for (const [, from] of readFileSync(file, 'utf8').matchAll(/from '(\.[^']+)'/g)) {
       const path = join(file, '..', from).replaceAll('\\', '/')
-      assert.match(path, /^src\/(core\/|sports\/batting\/|types\.ts|theme\.ts)/, `${file} reads ${path}`)
+      assert.match(path, new RegExp(`^src/(core/|sports/${sport}/|types\\.ts|theme\\.ts)`), `${file} reads ${path}`)
     }
   }
 })

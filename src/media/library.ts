@@ -4,6 +4,8 @@ import { fileClip, type FileClip, type Footage } from './video.ts'
 /** A swing somebody keeps to compare with, as far as the list on the page needs it. */
 export interface Model {
   id: number
+  /** The sport it was kept in. Missing in those from the time when there was only the first. */
+  sport?: string
   /** The athlete. Empty until somebody gives a name. */
   name: string
   /** The anchor frame, where it was moved by hand. */

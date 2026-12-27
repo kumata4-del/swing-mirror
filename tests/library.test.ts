@@ -22,8 +22,8 @@ const says = (message: string) => (e: Error) => e instanceof MediaError && e.mes
 
 test('an ideal comes back with its name, its hand-made anchor, its skeleton, every picture and the video', async () => {
   const clip = recorded('ohtani.mp4'), { auto } = batting.analyze(clip.track)
-  const id = await save({ name: '大谷選手', anchor: auto + 2, face: 'data:,a' }, clip)
-  assert.deepEqual(await list(), [{ id, name: '大谷選手', anchor: auto + 2, face: 'data:,a' }])
+  const id = await save({ name: '大谷選手', anchor: auto + 2, face: 'data:,a', sport: 'batting' }, clip)
+  assert.deepEqual(await list(), [{ id, name: '大谷選手', anchor: auto + 2, face: 'data:,a', sport: 'batting' }])
   const { clip: back, ...named } = await open(id)
   assert.deepEqual(named, { name: '大谷選手', anchor: auto + 2 })
   assert.deepEqual([back.name, back.slow, back.at], ['ohtani.mp4', 2, 3.25])

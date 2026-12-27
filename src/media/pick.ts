@@ -114,8 +114,8 @@ export interface Moment { who: Frame[]; t: number }
 const FAST = [[0.3, 0.2], [0.6, 0.28], [1.2, 0.28], [2.4, 0.28]]
 
 /** When somebody's traced point gets furthest in a short time: the best three moments, a second or more apart. The larger person wins a tie. Pictures that are far apart miss most of a fast movement, so there `sure` is off and any will do. */
-export function moments(people: Frame[][], trace: Trace, sure = true): Moment[] {
-  const seen = people.filter(who => who.length > 3).map(who => ({ who, path: spots(who, trace), tall: tallness(who) }))
+export function moments(people: Frame[][], traces: Trace | Trace[], sure = true): Moment[] {
+  const seen = people.filter(who => who.length > 3).flatMap(who => [traces].flat().map(trace => ({ who, path: spots(who, trace), tall: tallness(who) })))
   const largest = Math.max(...seen.map(s => s.tall)), times = [...new Set(people.flat().map(f => f.t))]
   const near = (all: number[], t: number) => all.filter(v => Math.abs(v - t) <= 1).length
   for (const [width, far] of FAST) {

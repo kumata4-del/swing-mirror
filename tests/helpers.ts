@@ -1,17 +1,19 @@
 import { readFileSync } from 'node:fs'
 import { PARTNER } from '../src/core/landmarks.ts'
 import { landmarks, pose, shotOf, type Style } from '../src/sports/batting/demo/swing.ts'
-import type { V } from '../src/sports/batting/demo/vec.ts'
+import type { V } from '../src/core/figure/vec.ts'
 import type { RawFrame, RawTrack } from '../src/types.ts'
 
 export const FIXTURES = ['left-chest-30fps', 'right-back-24fps'] as const
+/** The same for pitches: right-handed from the chest side, twice, and left-handed from behind. */
+export const PITCHES = ['pitch-right-chest-30fps', 'pitch-right-chest-24fps', 'pitch-left-back-30fps'] as const
 export const PHASES = ['stance', 'load', 'stride', 'contact', 'follow']
 
 type Row = [number, number[] | null, number[] | null]
 
 /** The skeleton of a real swing, and for every phase the first and last frame that a person would accept. */
 /** As the light model read it that the app used at first, or the full one it uses now. */
-export function fixture(name: (typeof FIXTURES)[number], model: '' | '-full' = ''): { raw: RawTrack; truth: Record<string, [number, number]> } {
+export function fixture(name: (typeof FIXTURES | typeof PITCHES)[number], model: '' | '-full' = ''): { raw: RawTrack; truth: Record<string, [number, number]> } {
   const { width, height, truth, frames } = JSON.parse(readFileSync(new URL(`./fixtures/${name}${model}.json`, import.meta.url), 'utf8'))
   const point = (list: number[], i: number) => list.slice(3 * i, 3 * i + 3)
   const all = <T>(list: number[] | null, make: (a: number, b: number, c: number) => T) => list && PARTNER.map((_, i) => make(...(point(list, i) as [number, number, number])))

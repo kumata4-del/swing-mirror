@@ -1,25 +1,12 @@
-import type { Pt, Pt3, Track } from '../../../types.ts'
-import { add, cross, flat, len, mix, mul, sub, unit } from './vec.ts'
-import type { V } from './vec.ts'
+import { bend, curve, curves, face, film, foot, knee, marks, project, torso } from '../../../core/figure/motion.ts'
+import type { Body, Keys, Shot, Trunk } from '../../../core/figure/motion.ts'
+import { add, mix, mul, sub, unit } from '../../../core/figure/vec.ts'
+import type { V } from '../../../core/figure/vec.ts'
+import type { Track } from '../../../types.ts'
 
 export type Style = 'ideal' | 'lunge' | 'door' | 'bob'
 
-/** Seconds from contact, then the values. Lengths are in percent of the standing height, angles in degrees. */
-type Keys = [number, ...number[]][]
-
-interface Moves {
-  /** Middle of the hips: x to the pitcher, y up, z to the plate. */
-  hips: Keys
-  /** Hips: turn to the pitcher, front side up. */
-  pelvis: Keys
-  /** Trunk: lean to the pitcher, lean over the plate. */
-  lean: Keys
-  /** Shoulders: turn to the pitcher, front side up. */
-  chest: Keys
-  /** Neck: lean to the pitcher, lean over the plate. */
-  neck: Keys
-  /** Face: turn to the pitcher, up. */
-  face: Keys
+interface Moves extends Trunk {
   /** Between the hands, from the middle of the shoulders. */
   grip: Keys
   /** Where the barrel points. */
@@ -146,97 +133,21 @@ const bob: Moves = {
 
 const MOVES: Record<Style, Moves> = { ideal, lunge, door, bob }
 
-const DEG = Math.PI / 180
 const REAR_BALL: V = [-16.5, 0, 6.7]
-
-/** Half the width of the moving average, in seconds. */
-const EASE = 0.018
-
-/** Monotone cubic through the keys, then its exact moving average: it never swings past a key and neither speed nor acceleration jumps. */
-function curve(keys: Keys): (t: number) => number[] {
-  const at = keys.map(k => k[0]), last = at.length - 1
-  const area = keys[0].slice(1).map((_, c) => {
-    const y = keys.map(k => k[c + 1])
-    const slope = y.map((v, i) => {
-      if (i === 0 || i === last) return 0
-      const h0 = at[i] - at[i - 1], h1 = at[i + 1] - at[i], s0 = (v - y[i - 1]) / h0, s1 = (y[i + 1] - v) / h1
-      return s0 * s1 <= 0 ? 0 : (3 * (h0 + h1)) / ((2 * h1 + h0) / s0 + (h1 + 2 * h0) / s1)
-    })
-    let sum = 0
-    const pieces = at.slice(0, last).map((from, i) => {
-      const h = at[i + 1] - from, d = y[i + 1] - y[i], a = slope[i] * h, b = slope[i + 1] * h
-      const piece = [sum, y[i], a / 2, d - (2 * a + b) / 3, (a + b) / 4 - d / 2]
-      sum += h * (piece[1] + piece[2] + piece[3] + piece[4])
-      return piece
-    })
-    return (t: number) => {
-      let i = 0
-      while (i < last - 1 && t > at[i + 1]) i++
-      const h = at[i + 1] - at[i], u = Math.min(1, Math.max(0, (t - at[i]) / h)), p = pieces[i]
-      const outside = t < at[0] ? (t - at[0]) * y[0] : t > at[last] ? (t - at[last]) * y[last] : 0
-      return p[0] + h * u * (p[1] + u * (p[2] + u * (p[3] + u * p[4]))) + outside
-    }
-  })
-  return t => area.map(f => (f(t + EASE) - f(t - EASE)) / (2 * EASE))
-}
-
-const CURVES = Object.fromEntries(Object.entries(MOVES).map(([style, moves]) =>
-  [style, Object.fromEntries(Object.entries(moves).map(([name, keys]) => [name, curve(keys as Keys)]))]),
-) as Record<Style, Record<keyof Moves, (t: number) => number[]>>
-
-/** A direction leaning x to the pitcher and z over the plate, in degrees from straight up. */
-const upright = (x: number, z: number): V => unit([Math.tan(x * DEG), 1, Math.tan(z * DEG)])
-
-/** Which way a turned and tilted body part has its front side, its top and its front. */
-export interface Axes { side: V; up: V; front: V }
-function axes(turn: number, tilt: number, up: V): Axes {
-  const side: V = [Math.cos(turn * DEG) * Math.cos(tilt * DEG), Math.sin(tilt * DEG), -Math.sin(turn * DEG) * Math.cos(tilt * DEG)]
-  const top = unit(flat(up, side))
-  return { side, up: top, front: cross(side, top) }
-}
-
-/** The joint between a and b when the bones are m and n long and it points to `pole`. */
-function bend(a: V, b: V, m: number, n: number, pole: V): V {
-  const d = len(sub(b, a)), axis = unit(sub(b, a)), along = (m * m - n * n + d * d) / (2 * d)
-  return add(add(a, mul(axis, along)), mul(unit(flat(pole, axis)), Math.sqrt(Math.max(0, m * m - along * along))))
-}
+const CURVES = curves<Style, Moves>(MOVES)
 
 /** Pairs are front side first: the left one of a right-handed batter. */
-export interface Pose {
-  hips: V; pelvis: Axes
-  neck: V; chest: Axes
-  head: V; face: Axes
-  hip: [V, V]; knee: [V, V]; ankle: [V, V]; heel: [V, V]; ball: [V, V]; toe: [V, V]
-  shoulder: [V, V]; elbow: [V, V]; wrist: [V, V]; hand: [V, V]
-  knob: V; tip: V; bat: V
-}
+export interface Pose extends Body { knob: V; tip: V; bat: V }
 
 /** Everything in metres for a batter `size` metres tall. */
 export function pose(style: Style, t: number, size: number): Pose {
   const c = CURVES[style], S = size / 100
-  const hips = c.hips(t) as V
-  const [turn, roll] = c.pelvis(t), [leanX, leanZ] = c.lean(t), [neckX, neckZ] = c.neck(t)
-  const trunk = upright(leanX, leanZ)
-  const pelvis = axes(turn, roll, mix([0, 1, 0], trunk, 0.7))
-  const neck = add(hips, mul(trunk, 28.8))
-  const [chestTurn, chestTilt] = c.chest(t)
-  const chest = axes(chestTurn, chestTilt, trunk)
-  const head = add(neck, mul(upright(neckX, neckZ), 11))
-  const [yaw, pitch] = c.face(t).map(v => v * DEG)
-  const front: V = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)]
-  const faceSide: V = [Math.cos(yaw), 0, -Math.sin(yaw)]
-  const face = { side: faceSide, up: cross(front, faceSide), front }
-
+  const { hips, pelvis, neck, chest, head, face, turn, hip, shoulder } = torso(c, t)
   const lead = c.leadFoot(t), rear = c.rearFoot(t)
   const feet = [foot([lead[0], lead[1], lead[2]], lead[3], lead[4]), foot(REAR_BALL, rear[0], rear[1])]
-  const hip = [add(hips, mul(pelvis.side, 6.5)), sub(hips, mul(pelvis.side, 6.5))]
-  const knee = feet.map((f, i) => {
-    const toward = ((i ? rear[0] : lead[3]) + turn) / 2 * DEG
-    return bend(hip[i], f.ankle, 24.5, 24.6, [Math.sin(toward), 0.15, Math.cos(toward)])
-  })
+  const knees = feet.map((f, i) => knee(hip[i], f.ankle, i ? rear[0] : lead[3], turn))
 
   const grip = add(neck, c.grip(t) as V), bat = unit(c.bat(t) as V)
-  const shoulder = [add(neck, mul(chest.side, 11.5)), sub(neck, mul(chest.side, 11.5))]
   const hand = [add(grip, mul(bat, -2.5)), add(grip, mul(bat, 2.5))]
   // The hand stays in line with the forearm, 4 % beyond the wrist.
   const elbow = hand.map((h, i) => bend(shoulder[i], h, 18.6, 18.6, c[i ? 'rearElbow' : 'leadElbow'](t) as V))
@@ -247,49 +158,22 @@ export function pose(style: Style, t: number, size: number): Pose {
   const pair = (v: V[]) => v.map(m) as [V, V]
   return {
     hips: m(hips), pelvis, neck: m(neck), chest, head: m(head), face,
-    hip: pair(hip), knee: pair(knee), ankle: pair(feet.map(f => f.ankle)), heel: pair(feet.map(f => f.heel)), ball: pair(feet.map(f => f.ball)), toe: pair(feet.map(f => f.toe)),
+    hip: pair(hip), knee: pair(knees), ankle: pair(feet.map(f => f.ankle)), heel: pair(feet.map(f => f.heel)), ball: pair(feet.map(f => f.ball)), toe: pair(feet.map(f => f.toe)),
     shoulder: pair(shoulder), elbow: pair(elbow), wrist: pair(wrist), hand: pair(hand),
     knob: m(knob), tip: add(m(knob), mul(bat, 0.84)), bat,
   }
 }
 
-/** The foot turns and lifts its heel around its ball. The toes bend and stay on the ground. */
-function foot(ball: V, turn: number, lift: number) {
-  const s = Math.sin(lift * DEG), c = Math.cos(lift * DEG), x = Math.sin(turn * DEG), z = Math.cos(turn * DEG)
-  const at = (along: number, up: number): V => [ball[0] + x * (along * c + up * s), ball[1] + up * c - along * s, ball[2] + z * (along * c + up * s)]
-  const toe = at(4.5, 0.5)
-  return { ball: at(0, 0.5), ankle: at(-6.7, 3.9), heel: at(-10.7, 0.5), toe: [toe[0], Math.max(0.5, toe[1]), toe[2]] as V }
-}
-
-export interface Shot { size: number; away: number; zoom: number; x: number; y: number }
-const WIDTH = 720, HEIGHT = 960
-/** Height of the camera above the ground. */
-export const EYE = 1
+const PICTURE = { width: 720, height: 960 }
 const SHOT = { ideal: { size: 1.8, away: 6.5, zoom: 2020, x: 320, y: 489 }, self: { size: 1.7, away: 7.4, zoom: 2072, x: 366, y: 495 } }
 export const shotOf = (style: Style): Shot => style === 'ideal' ? SHOT.ideal : SHOT.self
-
-/** Picture point of a point in space. */
-export function project(shot: Shot, v: V): { x: number; y: number } {
-  const k = shot.zoom / (shot.away - v[2])
-  return { x: shot.x + v[0] * k, y: shot.y - (v[1] - EYE) * k }
-}
 
 /** The 33 MediaPipe landmarks of a pose. */
 export function landmarks(p: Pose, size: number): V[] {
   const S = size / 100
-  const face = (f: number, up: number, side: number) => add(p.head, mul(add(add(mul(p.face.front, f), mul(p.face.up, up)), mul(p.face.side, side)), S))
   const hand = (i: number, along: number, out: number) => add(add(p.hand[i], mul(p.bat, along * S)), mul(unit(sub(p.hand[i], p.wrist[i])), out * S))
-  const out: V[] = [
-    face(6.4, -1, 0),
-    face(5, 1.2, 1), face(5, 1.2, 1.75), face(4.6, 1.2, 2.5), face(5, 1.2, -1), face(5, 1.2, -1.75), face(4.6, 1.2, -2.5),
-    face(0, 0, 4.2), face(0, 0, -4.2), face(5.3, -3.2, 1.4), face(5.3, -3.2, -1.4),
-  ]
-  for (const pair of [p.shoulder, p.elbow, p.wrist]) out.push(...pair)
-  out.push(hand(0, -1.6, 1), hand(1, -1.6, 1), hand(0, 1.6, 1), hand(1, 1.6, 1), hand(0, 1.2, -1), hand(1, 1.2, -1))
-  for (const pair of [p.hip, p.knee, p.ankle, p.heel, p.toe]) out.push(...pair)
-  return out
+  return marks(p, size, [hand(0, -1.6, 1), hand(1, -1.6, 1), hand(0, 1.6, 1), hand(1, 1.6, 1), hand(0, 1.2, -1), hand(1, 1.2, -1)])
 }
-
 
 /**
  * Seconds from contact, then the turn of the chest and of the hips that pose_landmarker_full reads from this very ideal: smaller and later than it is,
@@ -303,19 +187,10 @@ const READ = curve([
 /** The movement from `from` to `to` seconds around contact, exact or as the pose model would read it from a video. */
 export function sample(style: Style, fps: number, from: number, to: number, read = false): Track {
   const shot = shotOf(style)
-  const frames = Array.from({ length: Math.round((to - from) * fps) + 1 }, (_, i) => {
-    const t = from + i / fps, p = pose(style, t, shot.size)
-    const marks = landmarks(p, shot.size)
-    const w = marks.map((m): Pt3 => ({ x: m[0] - p.hips[0], y: p.hips[1] - m[1], z: p.hips[2] - m[2] }))
-    if (read) READ(t).forEach((turn, i) => {
-      const [a, b] = i ? [w[23], w[24]] : [w[11], w[12]]
-      const wide = Math.hypot(a.x - b.x, a.z - b.z) / 2, x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, c = wide * Math.cos(turn * DEG), s = wide * Math.sin(turn * DEG)
-      Object.assign(a, { x: x + c, z: z + s })
-      Object.assign(b, { x: x - c, z: z - s })
-    })
-    return { t: i / fps, p: marks.map((m): Pt => ({ ...project(shot, m), v: 0.95 })), w, held: { from: project(shot, mix(p.hand[0], p.hand[1], 0.5)), tip: project(shot, p.tip), sure: true } }
-  })
-  return { width: WIDTH, height: HEIGHT, frames }
+  return film(PICTURE, shot, fps, from, to, t => {
+    const p = pose(style, t, shot.size)
+    return { hips: p.hips, marks: landmarks(p, shot.size), held: { from: project(shot, mix(p.hand[0], p.hand[1], 0.5)), tip: project(shot, p.tip), sure: true } }
+  }, read ? (w, t) => READ(t).forEach((turn, i) => face(w, i ? 23 : 11, turn)) : undefined)
 }
 
 /** The true phases in seconds from contact: the front foot leaves the ground, the hands are farthest back before it touches again, it stands, contact, the hands are highest. */

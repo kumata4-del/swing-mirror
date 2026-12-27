@@ -70,7 +70,7 @@ test('the worker keeps only the right files, answers without a connection and li
   assert.equal(await ask(model), size, 'the page of the filter was kept')
   online = false
   asked = 0
-  assert.deepEqual([await ask(`${page}?demo=door`), await ask(model), asked], [sent(page).length, size, 0])
+  assert.deepEqual([await ask(`${page}?demo=door`), await ask('pitching.html?demo=elbow'), await ask(model), asked], [sent(page).length, sent('pitching.html').length, size, 0])
   online = broken = true
   assert.deepEqual([await ask(page), await ask(model)], [sent(page).length, size])
 })

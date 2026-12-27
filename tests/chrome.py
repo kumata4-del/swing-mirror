@@ -88,5 +88,6 @@ def open_page(browser, url: str, view: str = "pc", query: str = "", **options):
     page.on("console", lambda m: m.type in ("error", "warning") and trouble.append(f"{m.type}: {m.text}"))
     page.on("requestfailed", lambda r: trouble.append(f"failed: {r.url}"))
     context.on("request", lambda r: r.url.startswith((url, "blob:" + url, "data:")) or trouble.append(f"external: {r.url}"))
+    page.set_default_timeout(10000)
     page.goto(url + query)
     return page, trouble

@@ -1,7 +1,7 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { COLOR, FONT } from '../theme.ts'
 import type { Ctx, Frame, Side, Sport } from '../types.ts'
-import { dots, frameOf, headLine, headRing, line, picture, place, silhouette, skeleton, stage, stroke, tall, tool, trace, type Box, type Layers, type Shot } from './body.ts'
+import { dots, frameOf, headLine, headRing, lastPhase, line, picture, place, silhouette, skeleton, stage, stroke, tall, tool, trace, type Box, type Layers, type Shot } from './body.ts'
 
 /** Size of a label, its distance to its neighbours and the edge, and to the bodies. */
 const LABEL = { w: 68, h: 38, gap: 4, clear: 12 }
@@ -60,7 +60,7 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
     ctx.globalAlpha = share
     if (o.layers.bones) skeleton(ctx, s)
     else if (o.layers.headLine) headRing(ctx, s)
-    if (o.layers.trace) trace(ctx, s, sport, o.layers)
+    trace(ctx, s, sport, o.layers)
   }
   ctx.globalAlpha = both
   labels(ctx, box, a, b, sport)
@@ -96,14 +96,14 @@ function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
 }
 
 /** All frames from the first phase to the last. */
-const swing = ({ track, analysis: { phases } }: Side, sport: Sport) =>
-  track.frames.slice(phases[sport.phases[0].id], phases[sport.phases[sport.phases.length - 1].id] + 1)
+const movement = ({ track, analysis: { phases } }: Side, sport: Sport) =>
+  track.frames.slice(phases[sport.phases[0].id], phases[lastPhase(sport)] + 1)
 
 /** How far the body gets to the left and right of the hips during the swing, in standing heights, on request with what the hands hold. */
 function reach(side: Side, sport: Sport, all = false): [number, number] {
   const { scale } = side.analysis.body
   let left = 0, right = 0
-  for (const f of swing(side, sport)) {
+  for (const f of movement(side, sport)) {
     const { x } = hips(f)
     for (const p of all && f.held ? [...f.p, f.held.tip] : f.p) {
       left = Math.min(left, p.x - x)
@@ -135,8 +135,8 @@ function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
   const { dir } = ideal.side.analysis.facing
   const knee = (f: Frame, s: Side) => f.p[s.analysis.facing.lead === 'left' ? LM.leftKnee : LM.rightKnee]
   const behind: [string, (f: Frame, s: Side) => XY][] = [['頭', head], ['胸', shoulders]]
-  const front: typeof behind = [[sport.traceLabel.replace(/の?軌道$/, ''), f => sport.trace(f)], ['前ひざ', knee]]
-  const moves = swing(self.side, sport)
+  const front: typeof behind = [[sport.traceLabel.replace(/の?軌道$/, ''), (f, s) => sport.trace(f, s.analysis.facing)], ['前ひざ', knee]]
+  const moves = movement(self.side, sport)
   const alpha = ctx.globalAlpha
   for (const [column, points] of dir > 0 ? [[left, behind], [right, front]] as const : [[left, front], [right, behind]] as const) {
     const onRight = column === right

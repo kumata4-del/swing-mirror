@@ -1,9 +1,9 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { COLOR, FONT } from '../theme.ts'
-import type { Ctx, Side, Sport } from '../types.ts'
+import type { Ctx, Frame, Side, Sport } from '../types.ts'
 
 export interface Box { x: number; y: number; w: number; h: number }
-export interface Layers { picture: boolean; bones: boolean; tool: boolean; trace: boolean; headLine: boolean }
+export interface Layers { picture: boolean; bones: boolean; tool: boolean; trace: boolean; joint?: boolean; level?: boolean; headLine: boolean }
 
 /** One athlete at frame i, k canvas pixels to one of the track. from(n) is the point of frame n that is held at x, y. */
 export interface Shot { side: Side; i: number; k: number; x: number; y: number; from(n: number): XY }
@@ -73,6 +73,22 @@ export function dots(ctx: Ctx, points: XY[], r: number, color: string) {
   ctx.fillStyle = color
   ctx.fill()
 }
+
+const WORD = `700 12px ${FONT}`
+
+/** A word with a dark edge, readable over any picture. */
+function word(ctx: Ctx, text: string, x: number, y: number, align: CanvasTextAlign) {
+  ctx.font = WORD
+  ctx.textAlign = align
+  ctx.lineWidth = 4
+  ctx.strokeStyle = EDGE
+  ctx.strokeText(text, x, y)
+  ctx.fillStyle = COLOR.text
+  ctx.fillText(text, x, y)
+}
+
+/** The phase every path ends with. */
+export const lastPhase = (sport: Sport) => sport.end?.id ?? sport.phases[sport.phases.length - 1].id
 
 /** Adds to the path two circles and everything between them. Always clockwise, so that overlapping limbs melt into one body. */
 function limb(ctx: Ctx, a: XY, ra: number, b: XY, rb: number) {
@@ -144,7 +160,7 @@ export function headRing(ctx: Ctx, s: Shot) {
 /** A path from the second phase to the last; at(n, u) runs from frame n at 0 to the next at 1. What lies ahead is faint, wide gaps between the dots mean speed, and what is not sure is dashed. */
 function path(ctx: Ctx, s: Shot, sport: Sport, at: (n: number, u: number) => XY, width: number, sure = (_: number) => true) {
   const { frames } = s.side.track, { phases } = s.side.analysis
-  const first = phases[sport.phases[1].id], last = phases[sport.phases[sport.phases.length - 1].id], zero = frames[phases[sport.anchor]].t
+  const first = phases[sport.phases[1].id], last = phases[lastPhase(sport)], zero = frames[phases[sport.anchor]].t
   const color = COLOR[s.side.role], alpha = ctx.globalAlpha, seen = (n: number) => sure(n) && sure(n + 1)
   const now = Math.min(last, Math.max(first, s.i))
   const run = (from: number, to: number) => {
@@ -173,17 +189,41 @@ function path(ctx: Ctx, s: Shot, sport: Sport, at: (n: number, u: number) => XY,
   run(first, now)
 }
 
-/** The path of the traced point, thinner beside the one of what the hands hold. */
-export function trace(ctx: Ctx, s: Shot, sport: Sport, layers: Layers) {
-  const { frames } = s.side.track, width = weight(s), thin = layers.tool && frames[s.i].held, spots = frames.map((f, n) => place(s, sport.trace(f), n))
-  /** A smooth curve through the frames. */
+/** The path of a point of the body as a smooth curve through the frames, and where it is now. Thin beside a more important one. */
+function follow(ctx: Ctx, s: Shot, sport: Sport, point: (f: Frame) => XY & { v?: number }, thin: boolean): XY[] {
+  const width = weight(s), points = s.side.track.frames.map(point), spots = points.map((p, n) => place(s, p, n))
   const at = (n: number, u: number): XY => {
     const [a, b, c, d] = [spots[Math.max(0, n - 1)], spots[n], spots[n + 1], spots[Math.min(spots.length - 1, n + 2)]]
     const on = (k: 'x' | 'y') => b[k] + (u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k])))) / 2
     return { x: on('x'), y: on('y') }
   }
-  path(ctx, s, sport, at, width * (thin ? 0.3 : 0.6))
+  path(ctx, s, sport, at, width * (thin ? 0.3 : 0.6), n => (points[n].v ?? 1) >= 0.5)
   dots(ctx, [spots[s.i]], width * (thin ? 0.8 : 1.2), COLOR.text)
+  return spots
+}
+
+/** The paths of the traced point and of the second joint. `room`: with a word at the anchor that stays inside this box. */
+export function trace(ctx: Ctx, s: Shot, sport: Sport, layers: Layers, room?: Box) {
+  const { track: { frames }, analysis: { facing, phases } } = s.side, { joint } = sport, width = weight(s)
+  if (layers.level && joint) for (const points of joint.level.lines(frames[s.i], facing)) {
+    line(ctx, points.map(p => place(s, p)))
+    stroke(ctx, 1.5, COLOR.text)
+  }
+  if (layers.joint && joint) follow(ctx, s, sport, f => joint.at(f, facing), true)
+  if (!layers.trace) return
+  const spots = follow(ctx, s, sport, f => sport.trace(f, facing), !!(layers.tool && frames[s.i].held))
+  if (!sport.marked) return
+  const at = spots[phases[sport.anchor]]
+  ctx.beginPath()
+  ctx.arc(at.x, at.y, width * 2.4, 0, Math.PI * 2)
+  stroke(ctx, width * 0.6, COLOR.text)
+  if (!room) return
+  const { label } = sport.phases.find(p => p.id === sport.anchor)!
+  ctx.font = WORD
+  // Clear of the hand and of what leaves it, or above them where the picture ends too soon.
+  const half = ctx.measureText(label).width / 2 + 4, [low, high] = [room.x + half, room.x + room.w - half], x = at.x + facing.dir * (width * 2.4 + 2 + 0.045 * tall(s) + half)
+  if (x >= low && x <= high) word(ctx, label, x, at.y + 4, 'center')
+  else word(ctx, label, Math.min(high, Math.max(low, at.x)), at.y - width * 2.4 - 0.03 * tall(s) - 6, 'center')
 }
 
 /** What the hands hold in this frame, in that colour, and the path of its far end. */
@@ -207,15 +247,8 @@ export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
   ctx.setLineDash([])
   dots(ctx, [tip], width * 1.3, COLOR.text)
   if (held.sure) return
-  ctx.font = `700 12px ${FONT}`
   // Back over the tool, where there is always room: above the ideal's and below the athlete's.
-  ctx.textAlign = tip.x < from.x ? 'left' : 'right'
-  ctx.lineWidth = 4
-  ctx.strokeStyle = EDGE
-  const y = tip.y + (s.side.role === 'ideal' ? -1.3 * width - 5 : 1.3 * width + 14)
-  ctx.strokeText('推定', tip.x, y)
-  ctx.fillStyle = COLOR.text
-  ctx.fillText('推定', tip.x, y)
+  word(ctx, '推定', tip.x, tip.y + (s.side.role === 'ideal' ? -1.3 * width - 5 : 1.3 * width + 14), tip.x < from.x ? 'left' : 'right')
 }
 
 /** A level and an upright line through a point, on whole pixels to stay sharp. */

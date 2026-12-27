@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
+import { BRAND, PAGES, SITE } from './src/brand.ts'
 
 /** Nothing can be sent to another site. blob: is the pose program, the person's own video and the helper that joins a WebM's picture and transparency, all already in this tab. */
 const POLICY = [
@@ -59,11 +60,35 @@ async function keep(cache, url, r) {
 }
 `
 
+type Page = (typeof PAGES)[number]
+
+/** What differs between the pages: their title and what a shared link shows. */
+const words = ({ file, card, title, about }: Page) => [
+  `<title>${title}</title>`,
+  `<meta name="description" content="${about}">`,
+  ...Object.entries({ type: 'website', site_name: BRAND, title, description: about, url: SITE + file.replace('index.html', ''), image: SITE + card, 'image:width': 1200, 'image:height': 630 }).map(([key, value]) => `<meta property="og:${key}" content="${value}">`),
+  '<meta name="twitter:card" content="summary_large_image">',
+].join('\n')
+
+const names: Plugin = {
+  name: 'names',
+  transformIndexHtml: { order: 'pre', handler: html => html.replace('{{page}}', words(PAGES[0])).replace('{{brand}}', BRAND) },
+}
+
+/** A page that opens with another sport. */
+function twin(html: string, page: Page): string {
+  const made = html.replace(words(PAGES[0]), words(page)).replace('<html lang="ja">', `<html lang="ja" data-sport="${page.sport}">`)
+  if (!made.includes(page.title) || !made.includes('data-sport')) throw new Error(`${page.file} would be the front page again`)
+  return made
+}
+
 const site: Plugin = {
   name: 'site',
   apply: 'build',
   transformIndexHtml: html => html.replace('<head>', `<head>\n<meta http-equiv="Content-Security-Policy" content="${POLICY}">`),
   writeBundle({ dir }) {
+    const front = readFileSync(join(dir!, PAGES[0].file), 'utf8')
+    for (const page of PAGES.slice(1)) writeFileSync(join(dir!, page.file), twin(front, page))
     const page: Record<string, string> = {}, model: Record<string, string> = {}
     for (const name of readdirSync(dir!, { recursive: true, encoding: 'utf8' }).map(n => n.replaceAll('\\', '/')).sort()) {
       const file = join(dir!, name)
@@ -78,5 +103,5 @@ const site: Plugin = {
 export default defineConfig({
   base: './',
   build: { assetsInlineLimit: 0, modulePreload: { polyfill: false } },
-  plugins: [site],
+  plugins: [names, site],
 })

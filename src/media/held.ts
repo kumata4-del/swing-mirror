@@ -1,6 +1,6 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { smooth, valueAt } from '../core/signal.ts'
-import type { Analysis, Frame, Held, Sport, Track } from '../types.ts'
+import type { Analysis, Frame, Held, Sport, Tool, Track } from '../types.ts'
 
 /** Small copies of the pictures of a track, about 144 pixels to a standing height: more costs time and finds nothing more. */
 export interface Shots { width: number; height: number; data: Uint8ClampedArray[] }
@@ -64,7 +64,7 @@ interface State { ox: number; oy: number; turn: number; length: number; score: n
  * Finds what both hands hold in every frame. It is something long that starts at the hands and is not there while the hands are elsewhere.
  * Every frame has many candidates, and the story that is cheapest over all frames picks one. Null when hardly any of them could be seen.
  */
-export async function findHeld(shots: Shots, track: Track, { phases, facing: { dir }, body: { scale } }: Analysis, sport: Sport, tick: () => Promise<void>): Promise<Held[] | null> {
+export async function findHeld(shots: Shots, track: Track, { phases, facing: { dir }, body: { scale } }: Analysis, sport: Sport & { tool: Tool }, tick: () => Promise<void>): Promise<Held[] | null> {
   const { width: w, height: h } = shots, data = [...shots.data], { frames } = track, { tool } = sport, count = frames.length, anchor = phases[sport.anchor]
   const zoom = w / track.width, tall = scale * zoom, t = frames.map(f => f.t - frames[anchor].t)
   const small = ({ x, y }: XY) => ({ x: x * zoom, y: y * zoom })

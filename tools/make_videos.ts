@@ -1,13 +1,13 @@
-/** Two swings as real video files with different lengths, sizes, frame rates and sides of the plate, for tests/browser.py: node tools/make_videos.ts <folder>. Needs ffmpeg. */
+/** The ideal and the first demo of a sport as real video files with different lengths, sizes, frame rates and sides, for tests/browser.py: node tools/make_videos.ts <folder> <sport>. Needs ffmpeg. */
 import { createCanvas } from '@napi-rs/canvas'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { frameAt } from '../src/core/sync.ts'
-import { batting } from '../src/sports/batting/index.ts'
+import { sports } from '../src/sports/index.ts'
 import type { Clip, Ctx } from '../src/types.ts'
 
-/** Stands still for `before` seconds, swings, stands still for `after` seconds. */
+/** Stands still for `before` seconds, moves, stands still for `after` seconds. */
 async function write(clip: Clip, file: string, size: number, mirrored: boolean, fps: number, before: number, after: number, codec: string[]) {
   const { frames } = clip.track, width = clip.track.width * size, height = clip.track.height * size
   const canvas = createCanvas(width, height), ctx = canvas.getContext('2d')
@@ -24,9 +24,9 @@ async function write(clip: Clip, file: string, size: number, mirrored: boolean, 
   if (code) throw new Error(`ffmpeg ended with ${code}`)
 }
 
-const folder = process.argv[2]
-const [lunge] = batting.demos
+const [folder, id] = process.argv.slice(2)
+const [first] = sports.find(s => s.id === id)!.demos
 await Promise.all([
-  write(lunge.ideal(), join(folder, 'ideal.mp4'), 1, false, 60, 0.4, 0.3, ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20']),
-  write(lunge.self(), join(folder, 'lunge.webm'), 0.5, true, 30, 1.2, 0.8, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0']),
+  write(first.ideal(), join(folder, 'ideal.mp4'), 1, false, 60, 0.4, 0.3, ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20']),
+  write(first.self(), join(folder, `${first.id}.webm`), 0.5, true, 30, 1.2, 0.8, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0']),
 ])

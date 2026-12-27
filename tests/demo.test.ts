@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test'
 import { createCanvas, type Canvas } from '@napi-rs/canvas'
 import { demos } from '../src/sports/batting/demo/index.ts'
 import { landmarks, moments, pose, shotOf, type Pose, type Style } from '../src/sports/batting/demo/swing.ts'
-import { dot, len, mix, sub, unit, type V } from '../src/sports/batting/demo/vec.ts'
+import { dot, len, mix, sub, unit, type V } from '../src/core/figure/vec.ts'
 import type { Ctx } from '../src/types.ts'
 
 const STYLES: Style[] = ['ideal', 'lunge', 'door', 'bob']

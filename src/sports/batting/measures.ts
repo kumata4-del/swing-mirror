@@ -1,4 +1,4 @@
-import { score } from '../../core/score.ts'
+import { gauge, type Kind } from '../../core/gauge.ts'
 import { smooth, valueAt } from '../../core/signal.ts'
 import { mean, type XY } from '../../core/landmarks.ts'
 import type { Analysis, Metric, Track } from '../../types.ts'
@@ -88,12 +88,6 @@ export function measure(track: Track, swing: Swing, scale: number, metres: numbe
   }
 }
 
-/** Which advice a difference calls for, and how large it is when anyone can see it. The less one camera can tell, the larger. */
-type Fault = [cause: string, clear: number]
-/** What a value shows, the phase where it shows best, the usual ends of its scale, and the fault when the athlete has more or less of it than the ideal. A `still` one should not move: forward counts what the ideal does not do either way, backward what it does not do backward. `behind` is by how much more it has to differ when somebody was filmed from behind the batter. */
-interface Value { key: string; label: string; unit: string; digits: number; phase: string; range: [number, number]; behind?: number; still?: true; more?: Fault; less?: Fault }
-interface Kind { id: string; label: string; depth: boolean; values: Value[] }
-
 const KINDS: Kind[] = [
   { id: 'head', label: '頭の安定性', depth: false, values: [
     { key: 'headForward', label: '打つまでの前への流れ', unit: '%', digits: 1, phase: 'contact', range: [-10, 20], still: true, more: ['head.forward', 7], less: ['head.back', 10] },
@@ -117,31 +111,10 @@ const KINDS: Kind[] = [
     { key: 'turned', label: '振り終わりまでの胸の回転', unit: '°', digits: 0, phase: 'follow', range: [0, 120], behind: 2, less: ['open.turn', 110] },
   ] },
   { id: 'tempo', label: 'テンポと軸', depth: false, values: [
-    { key: 'time', label: 'トップから打つまで', unit: '秒', digits: 2, phase: 'load', range: [0, 0.4], more: ['tempo.slow', 0.12] },
+    { key: 'time', label: 'トップから打つまで', unit: '秒', digits: 2, phase: 'load', range: [0, 0.4], timed: 1, more: ['tempo.slow', 0.12] },
     { key: 'axis', label: '着地後の軸の傾きの変化', unit: '°', digits: 0, phase: 'follow', range: [0, 40], more: ['tempo.axis', 14] },
   ] },
 ]
 
-export function compare(ideal: Analysis, self: Analysis): Metric[] {
-  // From behind, the body hides the hands, and the chest is hard to read: a larger difference is needed, and the way of the hands cannot be told at all.
-  const hidden = !fromChest(ideal.facing) || !fromChest(self.facing)
-  return KINDS.map(({ id, label, depth, values }) => {
-    const found = values.map(({ key, label, unit, digits, phase, range, behind, still, more, less }) => {
-      const reading = { label, unit, digits, ideal: ideal.values[key], self: self.values[key] }
-      const { ideal: a, self: b } = reading
-      const over = !still ? (b - a) / ((hidden && behind) || 1) : b < 0 ? Math.min(0, b - Math.min(0, a)) : Math.max(0, b - Math.abs(a))
-      const [cause, clear] = (over > 0 ? more : less) ?? ['', Infinity]
-      // Top and contact are each known to one frame only.
-      const size = Math.max(0, Math.abs(over) - (key === 'time' ? ideal.step + self.step : 0)) / clear
-      return { reading, phase, range, cause, size }
-    })
-    const worst = found.reduce((a, b) => (b.size > a.size ? b : a))
-    const { reading: main, phase, range: [low, high], cause } = worst
-    const gap = Math.hypot(...found.map(f => f.size)), room = (high - low) * 0.06
-    return {
-      id, label, depth, main, phase, cause, gap, score: score(gap),
-      parts: found.filter(f => f !== worst).map(f => f.reading),
-      range: [Math.min(low, main.ideal - room, main.self - room), Math.max(high, main.ideal + room, main.self + room)],
-    }
-  })
-}
+// From behind, the body hides the hands, and the chest is hard to read: a larger difference is needed, and the way of the hands cannot be told at all.
+export const compare = (ideal: Analysis, self: Analysis): Metric[] => gauge(KINDS, ideal, self, !fromChest(ideal.facing) || !fromChest(self.facing))
