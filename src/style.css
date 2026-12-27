@@ -94,6 +94,9 @@ a { color: inherit }
 .tip { padding: 0 var(--edge); color: var(--dim); font-size: clamp(11px, 3.05vw, 12px); line-height: 20px; font-feature-settings: "palt" }
 .tip .wide { display: none }
 .tip.bad { color: var(--text); font-weight: 700 }
+/* Until there is a video of one's own: after that its place belongs to the pictures. */
+.film { padding: 0 var(--edge) 4px; color: var(--dim); font-size: 12px; line-height: 18px; font-feature-settings: "palt" }
+.stage:has(.self.own) .film { display: none }
 .panes { position: relative; flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; gap: 2px }
 /* A row of its own above the pictures, which make room while it is there: what lies below them does not move. */
 .panes:has(> .notice:not(:empty)) { grid-template-rows: auto }
@@ -223,11 +226,12 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   #sport { margin-left: 4px }
   #sport button { padding: 0 10px }
   .tabs { justify-content: flex-start; gap: 18px; margin-left: 10px }
-  .stage { display: grid; grid-template: "tip bar" auto "panes bar" auto "panes shelf" auto "panes phases" 1fr "panes drive" auto "time time" auto / minmax(0, 1fr) 264px; height: calc(100svh - var(--top)); min-height: 312px }
+  .stage { display: grid; grid-template: "tip bar" auto "film bar" auto "panes bar" auto "panes shelf" auto "panes phases" 1fr "panes drive" auto "time time" auto / minmax(0, 1fr) 264px; height: calc(100svh - var(--top)); min-height: 312px }
   .deck, .models { display: contents }
   .tip { grid-area: tip; padding: 0 12px; margin-left: calc(var(--edge) - 12px); font-size: 12px }
   .tip .wide { display: inline }
   .tip .slim { display: none }
+  .film { grid-area: film }
   .shelf { grid-area: shelf; padding: 0 var(--edge) 0 10px }
   .panes { grid-area: panes; grid-template-columns: 1fr 1fr; margin-left: calc(var(--edge) - 12px) }
   /* A row of its own below the pictures, which are too low for a name that covers neither head nor feet. */
@@ -273,7 +277,7 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
 
 /* While a phone is used for tuning, its small pictures keep only what that needs. */
 @media (max-width: 599px), (orientation: landscape) and (max-height: 500px) {
-  .tuning .choose, .tuning .file, .tuning .who { display: none }
+  .tuning .choose, .tuning .file, .tuning .who, .tuning .film { display: none }
   /* What went wrong may ask for the button in it. */
   .tuning .models:not(:has(.tip.bad)) .shelf { display: none }
 }
@@ -317,10 +321,11 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .private { display: block; margin-left: auto }
   footer p { display: none }
   .stage { position: sticky; top: var(--top); height: calc(100dvh - var(--top)); min-height: 0; padding-left: var(--edge) }
-  .bar, .deck, .shelf, .tip { padding-left: 0; padding-right: 0 }
-  .models { display: flex; align-items: center; gap: 16px; padding-bottom: 6px }
-  .shelf { min-width: 0 }
+  .bar, .deck, .shelf, .tip, .film { padding-left: 0; padding-right: 0 }
+  .models { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding-bottom: 6px }
+  .shelf { min-width: 0; max-width: calc(50% - 16px) }
   .tip { flex: 1 1 0; min-width: 50%; font-size: 13px }
+  .film { flex: 1 0 100%; padding-bottom: 0; font-size: 13px }
   .layers { right: 480px }
   .phases button { font-size: 15px }
   .time { height: 92px }

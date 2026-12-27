@@ -4,16 +4,16 @@ import type { Analysis, Sport, Tool, Track } from '../../types.ts'
 import { advise } from './advice.ts'
 import { demos } from './demo/index.ts'
 import { compare, measure } from './measures.ts'
-import { burst, detect, fromChest, grip, reach, span, type Swing } from './phases.ts'
+import { burst, detect, fromChest, grip, mend, reach, span, type Swing } from './phases.ts'
 
 /** Landing to contact and contact to finish in seconds, fastest hands in standing heights per second: usual for a real swing. */
 const USUAL = { landing: 0.15, finish: 0.21, speed: 2.4 }
 
-/** Slowed footage makes every part of the swing last longer, so the factor that brings all three back to normal wins. Twice as slow is 3 off, and slow motion has to show clearly: hands hidden behind the body are read as slow ones. */
+/** Slowed footage makes every part of the swing last longer, so the factor that brings all three back to normal wins. Twice as slow is 3 off, so nothing between two of these is told apart, and slow motion has to show clearly: hands hidden behind the body are read as slow ones. */
 function guessSlow(track: Track): number {
   const scale = stature(track, 'p')
-  const off = (value: number, usual: number) => Math.abs(Math.log2(Math.max(value, 0.001) / usual))
-  const doubt = [1, 2, 4, 8].map(slow => {
+  const off = (value: number, usual: number) => Math.log2(Math.max(value, 0.001) / usual)
+  const tried = [1, 2, 4, 8, 16].map(slow => {
     const fast = { ...track, frames: track.frames.map(f => ({ ...f, t: f.t / slow })) }
     const { t, x, up } = burst(fast, scale), { stride, contact, follow } = detect(fast, scale)
     const [a, b] = span(t, t[contact] - 0.1, t[contact] + 0.2)
@@ -22,9 +22,13 @@ function guessSlow(track: Track): number {
       const [, j] = span(t, t[k], t[k] + 0.1)
       speed = Math.max(speed, Math.hypot(x[j] - x[k], up[j] - up[k]) / Math.max(0.1, t[j] - t[k]))
     }
-    return { slow, sum: off(t[contact] - t[stride], USUAL.landing) + off(t[follow] - t[contact], USUAL.finish) + off(speed, USUAL.speed) + (slow > 1 ? 0.9 : 0) }
+    // Good hands go half as fast again as usual ones; none go much slower in a real swing.
+    const quick = off(speed, USUAL.speed), late = [off(t[contact] - t[stride], USUAL.landing), off(t[follow] - t[contact], USUAL.finish), quick > 0 ? -quick / 2 : -quick]
+    return { slow, off: late.reduce((sum, v) => sum + Math.abs(v), 0), late: late.reduce((sum, v) => sum + v, 0) }
   })
-  return doubt.reduce((a, b) => (b.sum < a.sum ? b : a)).slow
+  const doubt = tried.map(o => o.off + (o.slow > 1 ? 0.9 : 0)), best = doubt.indexOf(Math.min(...doubt)), half = tried[best - 1]
+  // Half of it will do where the swing already looks usual that way, and not slow: hands behind the body seem to finish early, as if everything was over too soon.
+  return (half?.off < 1.6 && half.late < 0.9 ? half : tried[best]).slow
 }
 
 /** Speed of the hands over the ground, the fastest moment of the swing at 1. */
@@ -64,6 +68,7 @@ function notes(track: Track, { facing, load, contact, follow }: Swing, values: A
 export const batting: Sport & { tool: Tool } = {
   id: 'batting',
   label: 'バッティング',
+  filming: '胸側の真横〜やや前寄りから60fps以上で。後ろ斜めは精度低下。スイング後の走り出しは短め',
   phases: [
     { id: 'stance', label: '構え' },
     { id: 'load', label: 'トップ' },
@@ -74,7 +79,9 @@ export const batting: Sport & { tool: Tool } = {
   anchor: 'contact',
   window: [-0.8, 0.4],
   guessSlow,
-  analyze(track, anchor) {
+  mend,
+  analyze(seen, anchor) {
+    const track = mend(seen)
     const scale = stature(track, 'p'), metres = stature(track, 'w')
     const { auto, ...swing } = detect(track, scale, anchor)
     const { facing, stance, load, stride, contact, follow } = swing
@@ -97,6 +104,8 @@ export const batting: Sport & { tool: Tool } = {
     label: 'バットヘッド軌道',
     // It is 0.42 in truth and looks longer when it points towards the camera's side. The turn is what five real swings have in common.
     length: 0.5,
+    // Even a ball at the knees is hit well above the ground.
+    above: 0.1,
     turn: [[-0.2, -25], [-0.09, 0], [-0.033, 100], [0, 180], [0.033, 250], [0.066, 280], [0.1, 300], [0.133, 320], [0.167, 350], [0.2, 380], [0.233, 405], [0.27, 425], [0.33, 450]],
   },
   demos,

@@ -14,7 +14,7 @@ const USUAL = { ride: 0.65, landing: 0.15, finish: 0.15, speed: 6 }
 function guessSlow(track: Track): number {
   const scale = stature(track, 'p')
   const off = (value: number, usual: number) => Math.abs(Math.log2(Math.max(value, 0.001) / usual))
-  const doubt = [1, 2, 4, 8].map(slow => {
+  const doubt = [1, 2, 4, 8, 16].map(slow => {
     const fast = { ...track, frames: track.frames.map(f => ({ ...f, t: f.t / slow })) }
     const { t, x, facing } = burst(fast, scale), { lift, land, follow, at, planted } = detect(fast, scale)
     // Over a tenth of a second, because in few pictures the way from one to the next tells little.
@@ -57,6 +57,7 @@ function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values']
 export const pitching: Sport = {
   id: 'pitching',
   label: 'ピッチング',
+  filming: '胸側の真横から、カメラを止めて60fps以上で。後ろ斜めは精度低下。全身を入れて',
   phases: [
     { id: 'set', label: 'セット' },
     { id: 'lift', label: '足上げ' },

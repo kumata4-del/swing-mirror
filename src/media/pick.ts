@@ -7,13 +7,13 @@ import type { Frame, Sport } from '../types.ts'
 export interface Box { x: number; y: number; w: number; h: number }
 
 /** Where somebody is: the middle of the trunk and the standing height, in pixels. */
-export interface Place extends XY { tall: number }
+export interface Place extends XY { t: number; tall: number }
 
 type Trace = Sport['trace']
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const tallness = (frames: Frame[]) => stature({ width: 0, height: 0, frames }, 'p')
-export const place = (f: Frame): Place => ({ ...mean(f, 11, 12, 23, 24), tall: tallness([f]) })
+export const place = (f: Frame): Place => ({ ...mean(f, 11, 12, 23, 24), t: f.t, tall: tallness([f]) })
 
 /** About `most` of the frame times, evenly spread over time and never between two frames. */
 export function thin(times: number[], most: number): number[] {
@@ -48,23 +48,25 @@ export const apart = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.y - b.y) / 
 export const same = (people: Frame[], at: Place): Frame | undefined =>
   people.map(f => ({ f, off: apart(place(f), at) })).filter(o => o.off < 0.45).sort((a, b) => a.off - b.off)[0]?.f
 
-/** Joins what was seen moment by moment into one list for every person. */
+/** Joins what was seen moment by moment into one list for every person. The longer somebody is missing, the less likely it is that whoever shows up near by is the same one, so in the end only the same place will do. But the model may lose a pitcher for more than half a second in the middle of his stride, and one picture means little where they are seconds apart. */
 export function follow(seen: Frame[][]): Frame[][] {
-  const people: { frames: Frame[]; last: Place }[] = []
+  const people: { frames: Frame[]; last: Place; missed: number }[] = []
   for (const all of seen) {
     const found = all.map(f => ({ f, at: place(f) }))
     // The model now and then finds the same person twice.
     const fresh = new Set(found.filter((a, i) => !found.slice(0, i).some(b => apart(a.at, b.at) < 0.3)))
-    const pairs = [...fresh].flatMap(one => people.map(who => ({ one, who, off: apart(one.at, who.last) }))).filter(p => p.off < 0.6).sort((a, b) => a.off - b.off)
+    const pairs = [...fresh].flatMap(one => people.map(who => ({ one, who, off: apart(one.at, who.last) + clamp(2 * (one.at.t - who.last.t - 0.7), 0, Math.min(0.4, 0.05 * who.missed)) }))).filter(p => p.off < 0.6).sort((a, b) => a.off - b.off)
     const taken = new Set<unknown>()
+    for (const who of people) who.missed++
     for (const { one, who } of pairs) {
       if (!fresh.has(one) || taken.has(who)) continue
       who.frames.push(one.f)
       who.last = one.at
+      who.missed = 0
       taken.add(who)
       fresh.delete(one)
     }
-    for (const one of fresh) people.push({ frames: [one.f], last: one.at })
+    for (const one of fresh) people.push({ frames: [one.f], last: one.at, missed: 0 })
   }
   return people.map(p => p.frames)
 }
@@ -79,7 +81,7 @@ function neighbours<T extends { t: number }>(known: T[], t: number): [T, T, numb
 /** Where that person is at time t, also between and beyond the moments they were seen. */
 export function whereabouts(who: Frame[], t: number): Place {
   const [a, b, u] = neighbours(who, t), p = place(a), q = place(b)
-  return { x: p.x + u * (q.x - p.x), y: p.y + u * (q.y - p.y), tall: p.tall + u * (q.tall - p.tall) }
+  return { t, x: p.x + u * (q.x - p.x), y: p.y + u * (q.y - p.y), tall: p.tall + u * (q.tall - p.tall) }
 }
 
 /** The traced point as seen from the hips, in standing heights. One wrong finding between two good ones does not count. */
@@ -94,7 +96,7 @@ function spots(who: Frame[], trace: Trace) {
 }
 
 /** How far the path leads from half a width before t to half a width after it. */
-function sweep(path: ReturnType<typeof spots>, t: number, width: number): number {
+function sweep(path: (XY & { t: number })[], t: number, width: number): number {
   const [from, to] = [t - width / 2, t + width / 2].map(end => {
     const [a, b, u] = neighbours(path, end)
     return { x: a.x + u * (b.x - a.x), y: a.y + u * (b.y - a.y) }
@@ -113,15 +115,15 @@ export interface Moment { who: Frame[]; t: number }
 /** So many seconds, and how many standing heights a fast movement carries the traced point in that time. Slowed footage takes longer, and in a longer time people do more while they only wait. */
 const FAST = [[0.3, 0.2], [0.6, 0.28], [1.2, 0.28], [2.4, 0.28]]
 
-/** When somebody's traced point gets furthest in a short time: the best three moments, a second or more apart. The larger person wins a tie. Pictures that are far apart miss most of a fast movement, so there `sure` is off and any will do. */
+/** When somebody's traced point gets furthest in a short time: the best three moments, a second or more apart. The larger person wins a tie. Whoever runs swings the arms as well, so the way of the whole body counts against it where it is the longer one. A stride is not. It is measured mostly before the moment: somebody who runs is under way by then, and a camera that follows the ball has not turned yet. Pictures that are far apart miss most of a fast movement, so there `sure` is off and any will do. */
 export function moments(people: Frame[][], traces: Trace | Trace[], sure = true): Moment[] {
-  const seen = people.filter(who => who.length > 3).flatMap(who => [traces].flat().map(trace => ({ who, path: spots(who, trace), tall: tallness(who) })))
+  const seen = people.filter(who => who.length > 3).flatMap(who => [traces].flat().map(trace => ({ who, path: spots(who, trace), body: who.map(place), tall: tallness(who) })))
   const largest = Math.max(...seen.map(s => s.tall)), times = [...new Set(people.flat().map(f => f.t))]
   const near = (all: number[], t: number) => all.filter(v => Math.abs(v - t) <= 1).length
   for (const [width, far] of FAST) {
-    const all = seen.flatMap(({ who, path, tall }) => path.map(({ t }) => {
-      const way = sweep(path, t, width)
-      return { who, t, way, rank: way * Math.sqrt(tall / largest) }
+    const all = seen.flatMap(({ who, path, body, tall }) => path.map(({ t }) => {
+      const way = sweep(path, t, width), run = sweep(body, t - 0.75 * width, 2.5 * width) / tall
+      return { who, t, way, rank: (sure ? way - Math.max(0, run - way) : way) * Math.sqrt(tall / largest) }
     // Somebody who flickers in and out is a mistake of the model, and its jumps look fast.
     })).filter(m => m.way > (sure ? far : 0) && near(m.who.map(f => f.t), m.t) >= near(times, m.t) / 2).sort((a, b) => b.rank - a.rank)
     const best: Moment[] = []

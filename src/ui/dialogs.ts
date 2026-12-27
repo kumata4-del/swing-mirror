@@ -48,7 +48,7 @@ export function retakeDialog(clip: FileClip, moment: string, onTake: (at: number
   const url = URL.createObjectURL(clip.file)
   const video = el('video', { src: url, controls: true, muted: true, playsInline: true, preload: 'auto' })
   video.onloadedmetadata = () => (video.currentTime = clip.at)
-  const slow = el('select', {}, ...[[1, '等速'], [2, '2倍スロー'], [4, '4倍スロー'], [8, '8倍スロー']].map(([value, label]) => el('option', { value }, String(label))))
+  const slow = el('select', {}, ...[1, 2, 4, 8, 12, 16, 20].map(value => el('option', { value }, value > 1 ? `${value}倍スロー` : '等速')))
   slow.value = String(clip.slow)
   const dialog = modal('解析する場所', [
     el('p', {}, `${moment}の近くで止めて、「ここを解析」を押してください。`),

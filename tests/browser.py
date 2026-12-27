@@ -186,6 +186,9 @@ def play(s: Test):
     s.settle()
     s.check("starts playing by itself", page.get_attribute("#play", "aria-label") == "一時停止")
 
+    film = page.locator("#film")
+    s.check("how to film is said where a video is chosen", all(w in film.inner_text() for w in ("撮影のコツ", "胸側の真横〜やや前寄り", "後ろ斜めは精度低下", "60fps以上", "走り出しは短め")) and film.bounding_box()["height"] < (45 if s.view == "tate" else 25), (film.inner_text(), film.bounding_box()))
+
     # Speeds, measured against the page's own clock.
     for label, speed in (("0.1x", 0.1), ("0.25x", 0.25), ("0.5x", 0.5), ("1.0x", 1.0)):
         moved = pace(s, label)
@@ -321,6 +324,7 @@ def play(s: Test):
     page.click("#tune")
     s.settle()
     s.fits("tuning")
+    s.check("on a phone the filming tips leave their room to the small pictures while tuning", page.locator("#film").is_visible() == (s.view == "pc"))
     s.shot("tune")
     tune = page.locator(".pane.self .tune button")
     auto = page.locator(".pane.self .tune button:has-text('自動に戻す')")
@@ -460,6 +464,7 @@ def pitch(s: Test, videos: pathlib.Path):
     page.click("#sport button:has-text('ピッチング')")
     page.keyboard.press("5")
     s.settle()
+    s.check("pitching has filming tips of its own", "カメラを止めて" in page.inner_text("#film") and "スイング" not in page.inner_text("#film"), page.inner_text("#film"))
     s.check("one press leads to pitching", (chosen(), page.title(), "sport=pitching" in page.url, s.t()) == ("ピッチング", f"{BRAND} お手本と比べて直すピッチング", True, 0), page.url)
     page.click("#sets button:has-text('前脚の壁')")
     page.click("#sport button:has-text('バッティング')")
@@ -654,6 +659,7 @@ def files(s: Test, videos: pathlib.Path):
     s.settle()
     page.wait_for_timeout(300)
     s.fits("own videos")
+    s.check("with a video of one's own the place of the filming tips goes to the pictures", not page.locator("#film").is_visible())
     s.shot("mine")
     s.shot("mine_full", full=True)
     page.click("[data-view=overlay]")
@@ -668,6 +674,8 @@ def files(s: Test, videos: pathlib.Path):
         page.click(".pane.self .tune button:has-text('場所と速さを選び直す')")
         page.wait_for_function("() => document.querySelector('dialog video').readyState >= 2")
         found = page.evaluate("() => [document.querySelector('dialog video').currentTime, document.querySelector('dialog select').value]")
+        speeds = page.locator("dialog option").evaluate_all("all => all.map(o => o.value)")
+        s.check("super slow motion can be set by hand", speeds == ["1", "2", "4", "8", "12", "16", "20"], speeds)
         page.select_option("dialog select", slow)
         s.fits("retake dialog")
         s.shot("retake")
@@ -800,6 +808,9 @@ def models(s: Test, videos: pathlib.Path):
     keep.click()
     pick.wait_for(state="visible")
     keep.wait_for(state="hidden")
+    if s.view == "pc":
+        shelf, line = page.locator(".shelf").bounding_box(), tip.bounding_box()
+        s.check("the row of ideals scrolls beside the words instead of pushing them down", abs(shelf["y"] + shelf["height"] / 2 - line["y"] - line["height"] / 2) < 8 and shelf["x"] + shelf["width"] <= line["x"], (shelf, line))
     s.check("it is kept, and said so", pick.all_inner_texts() == ["大谷選手"] and pick.get_attribute("aria-pressed") == "true" and "大谷選手をマイ見本に保存しました" in tip.inner_text(), tip.inner_text())
     s.check("the row is calm again", "bad" not in (tip.get_attribute("class") or ""))
     small = pick.locator("img").evaluate("async e => { await e.decode(); const c = new OffscreenCanvas(96, 96).getContext('2d'); c.drawImage(e, 0, 0); return c.getImageData(0, 0, 96, 96).data.reduce(([a, b], v, i) => i % 4 ? [a, b] : [Math.min(a, v), Math.max(b, v)], [255, 0]) }")

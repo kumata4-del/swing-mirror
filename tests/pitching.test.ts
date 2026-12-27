@@ -106,7 +106,7 @@ test('any clip gives its phases in order', () => {
 })
 
 test('slow motion is recognised, also in pictures as far apart as those of the first search', () => {
-  for (const times of [1, 2, 4, 8]) {
+  for (const times of [1, 2, 4, 8, 16]) {
     for (const style of STYLES) for (const fps of [30, 15]) assert.equal(pitching.guessSlow(read(stretched(sample(style, fps * times, -1.7, 0.7), times))), times, `${style}, ${times} times slower at ${fps}`)
     for (const name of PITCHES.slice(0, 2)) assert.equal(pitching.guessSlow(read(stretched(atRate(real(name), 30 * times), times))), times, `${name}, ${times} times slower`)
   }

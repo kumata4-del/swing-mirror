@@ -117,6 +117,8 @@ export interface Tool {
   label: string
   /** How long it looks at most from the hands to its far end, in standing heights. */
   length: number
+  /** How far above the lower foot its far end stays for a camera at the height of the body, in standing heights. */
+  above: number
   /** Seconds from the anchor and the degrees it has usually turned by then: 0 is upright, 90 points away from the target, 180 down, 270 at the target. */
   turn: [number, number][]
 }
@@ -134,6 +136,8 @@ export interface Sport {
   /** Its name in the address and in the database. */
   id: string
   label: string
+  /** How to film it, in a line that is read before a video is chosen. */
+  filming: string
   phases: { id: string; label: string }[]
   /** The phase that sits at 0.00 s. */
   anchor: string
@@ -141,7 +145,7 @@ export interface Sport {
   end?: { id: string; label: string }
   /** The shared timeline, seconds around the anchor. */
   window: [number, number]
-  /** How many times slower than life the footage plays: 1, 2, 4 or 8. */
+  /** How many times slower than life the footage plays: 1, 2, 4, 8 or 16. A person can set what lies between and beyond. */
   guessSlow(track: Track): number
   /** Puts what the pose model could not see in the pictures where it must have been. It keeps a low v and is drawn as an estimate. */
   mend?(track: Track): Track

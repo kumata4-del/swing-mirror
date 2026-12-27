@@ -5,7 +5,7 @@ const PIECES = [[11], [13, 15, 17, 19, 21], [23], [25, 27, 29, 31]]
 const SIGMA = { arm: 0.013, body: 0.027, depth: 0.04 }
 
 /** Fills what is not a number: in a straight line over time inside, held at the ends. False when there is nothing to go by. */
-function fill(t: number[], x: number[]): boolean {
+export function fill(t: number[], x: number[]): boolean {
   let last = -1
   for (let k = 0; k < x.length; k++) {
     if (!Number.isFinite(x[k])) continue
@@ -119,7 +119,10 @@ export function clean(raw: RawTrack, joined = false): Track | null {
 
   /** Finds the cheapest story of which frames have the two sides swapped, and swaps those back. Being swapped costs a little all the time, so legs that really cross are left alone. */
   function untangle(piece: number[]) {
-    const step = (i: number, j: number, k: number) => Math.hypot(marks[j].x[k] - marks[i].x[k - 1], marks[j].y[k] - marks[i].y[k - 1]) / tall
+    // From the side the hips lie on each other in the picture, but in metres they are always a hip's width apart. Four times, because the legs are four points as well.
+    const step = piece[0] === 23
+      ? (i: number, j: number, k: number) => 4 * Math.hypot(marks[j].wx[k] - marks[i].wx[k - 1], marks[j].wy[k] - marks[i].wy[k - 1], marks[j].wz[k] - marks[i].wz[k - 1])
+      : (i: number, j: number, k: number) => Math.hypot(marks[j].x[k] - marks[i].x[k - 1], marks[j].y[k] - marks[i].y[k - 1]) / tall
     const turned: boolean[][] = [[false, false]]
     let cost = [0, 0]
     for (let k = 1; k < t.length; k++) {

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mirror } from '../src/core/landmarks.ts'
+import { mirror, PARTNER } from '../src/core/landmarks.ts'
 import { clean } from '../src/core/signal.ts'
 import { moments, sample, type Style } from '../src/sports/batting/demo/swing.ts'
 import { batting } from '../src/sports/batting/index.ts'
-import type { Facing, RawTrack, Track } from '../src/types.ts'
+import type { Facing, RawFrame, RawTrack, Track } from '../src/types.ts'
 import { atRate, FIXTURES, fixture, noisy, PHASES, reflected, seenFrom, stretched, thinned } from './helpers.ts'
 
 const STYLES: Style[] = ['ideal', 'lunge', 'door', 'bob']
@@ -92,6 +92,97 @@ test('a camera up to 30 degrees off the side sees the same contact and direction
   }
 })
 
+test('a camera 60 degrees off, far in front of the batter or behind, still tells the pitcher from the catcher', () => {
+  for (const style of STYLES) for (const fps of [30, 60]) for (const yaw of [-60, -45, 45, 60]) for (let seed = 0; seed < 4; seed++) {
+    const raw = seenFrom(style, yaw, fps), track = read(seed ? noisy(raw, 3, 0.01, seed) : raw), { phases, facing } = analyze(track), label = `${style} at ${fps}, ${yaw} degrees, noise ${seed}`
+    assert.ok(Math.abs(track.frames[phases.contact].t - 1.2) < 0.09, `${label}: contact ${(track.frames[phases.contact].t - 1.2).toFixed(3)}`)
+    assert.deepEqual(facing, { lead: 'left', dir: 1 }, label)
+  }
+})
+
+/** The model took each leg for the other in `count` frames after `from`, and both for one in the frame before them and the one behind. */
+function crossed(raw: RawTrack, from: number, count: number): RawTrack {
+  const legs = <T>(marks: T[] | null, one: boolean) => marks && marks.map((m, i) => (i < 23 ? m : one ? marks[i % 2 ? i : i - 1] : marks[PARTNER[i]]))
+  return { ...raw, frames: raw.frames.map((f, k): RawFrame => {
+    const one = k === from || k === from + count + 1
+    return k < from || k > from + count + 1 ? f : { ...f, p: legs(f.p, one), w: legs(f.w, one) }
+  }) }
+}
+
+test('legs that trade places for two to four frames never change the side of the batter, and hardly ever a phase', () => {
+  let all = 0
+  const wrong: string[] = []
+  for (const name of FIXTURES) for (const model of ['', '-full'] as const) {
+    const { raw, truth } = fixture(name, model)
+    for (const count of [2, 3, 4]) for (let from = truth.stance[0]; from < truth.contact[0]; from++, all++) {
+      const { facing, phases } = analyze(read(crossed(raw, from, count))), label = `${name}${model}, ${count} after ${from}`
+      assert.deepEqual(facing, FACING[name], label)
+      const off = PHASES.filter(p => phases[p] < truth[p][0] - 2 || phases[p] > truth[p][1] + 2)
+      if (off.length) wrong.push(`${label}: ${off.map(p => `${p} ${phases[p]}`)}`)
+    }
+  }
+  assert.ok(wrong.length < 0.02 * all, `${wrong.length} of ${all}: ${wrong}`)
+})
+
+test('hips and legs trade places on their own, and the hips keep their turn', () => {
+  for (const name of FIXTURES) {
+    const { raw, truth } = fixture(name, '-full'), own = analyze(read(raw)).values.separation
+    for (const [first, last] of [[23, 24], [25, 32], [23, 32]]) for (const count of [2, 4]) for (let from = truth.stance[0]; from < truth.contact[0]; from++) {
+      const swap = <T>(marks: T[] | null) => marks && marks.map((m, i) => (i >= first && i <= last ? marks[PARTNER[i]] : m))
+      const { separation } = analyze(read({ ...raw, frames: raw.frames.map((f, k): RawFrame => (k < from || k >= from + count ? f : { ...f, p: swap(f.p), w: swap(f.w) })) })).values
+      assert.ok(Math.abs(separation - own) < 5, `${name}, ${first} to ${last} for ${count} frames from ${from}: ${separation.toFixed(0)}, not ${own.toFixed(0)}`)
+    }
+  }
+})
+
+test('legs swapped in a smooth track are swapped back, and the hips stay', () => {
+  for (const name of FIXTURES) {
+    const track = read(fixture(name, '-full').raw), { stride } = analyze(track).phases, swap = <T>(marks: T[]) => marks.map((m, i) => (i > 24 ? marks[PARTNER[i]] : m))
+    const frames = track.frames.map((f, k) => (k < stride || k > stride + 2 ? f : { ...f, p: swap(f.p), w: swap(f.w) }))
+    assert.deepEqual(batting.mend!({ ...track, frames }), batting.mend!(track), name)
+  }
+})
+
+test('a front foot that is drawn back to the other one, high or close above the ground, is left where it is', () => {
+  for (const high of [0, 0.25]) for (const fps of [30, 60, 240]) {
+    const swing = sample('ideal', fps, -1.2, 0.75), scale = analyze(swing).body.scale, { p: still } = swing.frames[0], hit = 1.2
+    // It leaves 0.45 s before the ball is hit, is back 0.15 s later and lands 0.15 s after that.
+    const track = { ...swing, frames: swing.frames.map(f => {
+      const t = f.t - swing.frames[0].t - hit, back = t < -0.45 || t > -0.15 ? 0 : Math.sin(((t + 0.45) / 0.3) * Math.PI) ** 2, lands = Math.min(1, Math.max(0, (t + 0.3) / 0.15))
+      return { ...f, p: f.p.map((q, i) => {
+        if (i < 25 || i % 2 === 0) return q
+        const gap = { x: still[i].x - still[i + 1].x + lands * 0.2 * scale, y: still[i].y - still[i + 1].y }
+        return { ...q, x: f.p[i + 1].x + gap.x * (1 - 0.9 * back), y: f.p[i + 1].y + gap.y - high * back * scale }
+      }) }
+    }) }
+    assert.deepEqual(batting.mend!(track), track, `${high} up at ${fps}`)
+    const { stance, stride, contact } = analyze(track).phases, at = (k: number) => track.frames[k].t - track.frames[contact].t
+    assert.ok(at(stance) < -0.43 && Math.abs(at(stride) + 0.17) < 0.05, `${high} up at ${fps}: stance ${at(stance).toFixed(3)}, landing ${at(stride).toFixed(3)}`)
+  }
+})
+
+test('a front foot held in the air behind the other one is still the front foot', () => {
+  const swing = sample('ideal', 60, -1.2, 0.75), { facing, body: { scale } } = analyze(swing)
+  // It is up from 0.75 s before the ball is hit, 7 % of the height behind the other one, and lands 0.15 s before it.
+  const track = { ...swing, frames: swing.frames.map(f => {
+    const t = f.t - swing.frames[0].t - 1.2, up = Math.min(1, Math.max(0, Math.min((t + 0.75) / 0.1, (-0.15 - t) / 0.17)))
+    return { ...f, p: f.p.map((q, i) => (i < 25 || i % 2 === 0 ? q : { ...q, x: q.x + up * (f.p[i + 1].x - 0.07 * scale - q.x), y: q.y - 0.25 * up * scale })) }
+  }) }
+  assert.deepEqual(analyze(track).facing, facing)
+})
+
+test('frames lost near the ball do not turn the hands that are drawn back into the contact', () => {
+  for (const name of FIXTURES) {
+    const { raw, truth } = fixture(name, '-full'), [first, last] = truth.contact.map(k => raw.frames[k].t)
+    for (const count of [1, 2]) for (let from = truth.stride[0]; from <= truth.contact[1] + 1; from++) for (const joined of [false, true]) {
+      const track = clean({ ...raw, frames: raw.frames.map((f, k): RawFrame => (k < from || k >= from + count ? f : { t: f.t, p: null, w: null })) }, joined) ?? assert.fail('no track')
+      const { phases, facing } = analyze(track), { t } = track.frames[phases.contact]
+      assert.ok(t > first - 0.09 && t < last + 0.09, `${name}, ${count} from ${from}${joined ? ', joined' : ''}: ${t.toFixed(2)} for ${first.toFixed(2)}`)
+      assert.deepEqual(facing, FACING[name])
+    }
+  }
+})
+
 test('one frame read upside down between two lost ones is no contact', () => {
   for (const name of FIXTURES) {
     const { raw } = fixture(name), own = analyze(read(raw)), wrong: number[] = []
@@ -104,6 +195,13 @@ test('one frame read upside down between two lost ones is no contact', () => {
       if (Math.abs(raw.frames[a.phases.contact].t - raw.frames[own.phases.contact].t) > 0.09 || a.facing.dir !== own.facing.dir) wrong.push(k)
     }
     assert.ok(wrong.length <= 1, `${name}: ${wrong}`)
+  }
+})
+
+test('a contact set by hand long after the ball is said to be no swing', () => {
+  for (const { id, self } of batting.demos) for (const late of [0.25, 0.35]) {
+    const { track } = self(), { contact } = analyze(track).phases, hit = track.frames[contact].t + late
+    assert.ok(analyze(track, track.frames.findIndex(f => f.t >= hit)).notes.some(n => n.includes('振る動き')), `${id}, ${late} s later`)
   }
 })
 
@@ -179,9 +277,20 @@ test('contact set by hand is refused on the first and the last frame, between tw
 })
 
 test('slow motion is recognised', () => {
-  for (const times of [1, 2, 4, 8]) {
+  for (const times of [1, 2, 4, 8, 16]) {
     // A camera with that many more frames, played at 30 a second.
-    for (const name of FIXTURES) assert.equal(batting.guessSlow(read(stretched(atRate(fixture(name).raw, 30 * times), times))), times, `${name}, ${times} times slower`)
+    for (const name of FIXTURES) for (const model of ['', '-full'] as const) assert.equal(batting.guessSlow(read(stretched(atRate(fixture(name, model).raw, 30 * times), times))), times, `${name}${model}, ${times} times slower`)
     for (const style of STYLES) assert.equal(batting.guessSlow(read(stretched(sample(style, 30 * times, -1, 0.6), times))), times, `${style}, ${times} times slower`)
+  }
+})
+
+test('hands that are more than half as fast again as usual are no footage of half the factor', () => {
+  for (const name of FIXTURES) for (const model of ['', '-full'] as const) for (const times of [8, 16]) {
+    const { raw } = fixture(name, model), frames = raw.frames.map((f): RawFrame => {
+      if (!f.p) return f
+      const [a, b] = [f.p[23], f.p[24]], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2
+      return { ...f, p: f.p.map((q, i) => (i > 14 && i < 23 ? { ...q, x: x + 1.6 * (q.x - x), y: y + 1.6 * (q.y - y) } : q)) }
+    })
+    assert.equal(batting.guessSlow(read(stretched(atRate({ ...raw, frames }, 30 * times), times))), times, `${name}${model}, ${times} times slower`)
   }
 })

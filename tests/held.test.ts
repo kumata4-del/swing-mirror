@@ -43,6 +43,82 @@ for (const [name, clip, mirrored, pan, flicker] of [['a swing to the right', lun
   })
 }
 
+/** The bat is there until the batter has finished. Then he lets it go and his hands sink behind the belt of his wide trousers. After that a shadow falls between his feet, the catcher comes up from behind, a sign shows up beside hands that have parted, or a strap stands out behind his back. */
+function letGo(clip: Clip, mirrored: boolean, then: 'legs' | 'shadow' | 'catcher' | 'sign' | 'strap'): { shots: Shots; track: Track } {
+  const whole = film(clip, mirrored), { shots: { width, height } } = whole, { body: { scale }, phases: { follow }, facing: { dir } } = batting.analyze(whole.track), zoom = width / whole.track.width, tall = scale * zoom
+  const canvas = createCanvas(width, height), ctx = canvas.getContext('2d'), every = Math.round(1 / 30 / clip.track.frames[1].t)
+  const late = (k: number) => Math.min(1, Math.max(0, (k - follow) / 4))
+  const track = { ...whole.track, frames: whole.track.frames.map((f, k) => ({ ...f, p: f.p.map((q, i) => (i > 14 && i < 23 ? { ...q, x: q.x + late(k) * (f.p[24].x + (then === 'sign' ? (i % 2 - 0.5) * 0.2 * scale : 0) - q.x), y: q.y + late(k) * (f.p[24].y - q.y) } : q)) })) }
+  const data = track.frames.map((f, k) => {
+    const at = (i: number): [number, number] => [f.p[i].x * zoom, f.p[i].y * zoom], ground = at(27)[1] + 0.03 * tall
+    const line = (color: string, wide: number, ...ids: number[]) => {
+      ctx.beginPath()
+      for (const i of ids) ctx.lineTo(...at(i))
+      Object.assign(ctx, { strokeStyle: color, lineWidth: 2 * wide * tall, lineCap: 'round', lineJoin: 'round' })
+      ctx.stroke()
+    }
+    ctx.resetTransform()
+    ctx.fillStyle = '#3a4450'
+    ctx.fillRect(0, 0, width, height)
+    if (k <= follow) {
+      ctx.setTransform(mirrored ? -zoom : zoom, 0, 0, zoom, mirrored ? width : 0, 0)
+      clip.draw(ctx as unknown as Ctx, k * every, true)
+      return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data)
+    }
+    ctx.fillStyle = '#a02030'
+    if (then === 'catcher') ctx.fillRect(at(24)[0] - dir * (0.75 - 0.2 * late(k)) * tall - 0.2 * tall, ground - 0.7 * tall, 0.4 * tall, 0.7 * tall)
+    ctx.fillStyle = '#0c1014'
+    if (then === 'shadow') ctx.fillRect(at(24)[0] - 0.015 * tall, at(24)[1], 0.03 * tall, 0.46 * tall)
+    for (const side of [0, 1]) {
+      line('#e8e6df', 0.085, 23 + side, 25 + side)
+      line('#e8e6df', 0.07, 25 + side, 27 + side)
+    }
+    line('#1d2740', 0.09, 11, 12, 24, 23, 11)
+    for (const side of [0, 1]) line('#1d2740', 0.035, 11 + side, 13 + side, 15 + side)
+    line('#1d2740', 0.08, 0, 0)
+    ctx.fillStyle = '#ffffff'
+    if (then === 'sign') ctx.fillRect(at(24)[0] - dir * 0.42 * tall, at(24)[1] - 0.015 * tall, dir * 0.42 * tall, 0.03 * tall)
+    if (then === 'strap') {
+      ctx.lineWidth = 0.03 * tall
+      ctx.strokeStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.moveTo(...at(24))
+      ctx.lineTo(at(24)[0] - dir * 0.28 * tall, at(24)[1] - 0.33 * tall)
+      ctx.stroke()
+    }
+    return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data)
+  })
+  return { shots: { width, height, data }, track }
+}
+
+for (const then of ['legs', 'shadow', 'catcher', 'sign', 'strap'] as const) test(`once the bat is gone nothing else is taken for it: ${then}`, async () => {
+  for (const [clip, mirrored] of [[lunge.ideal(), false], [lunge.self(), true]] as const) {
+    const { shots, track } = letGo(clip, mirrored, then), { stance, follow } = batting.analyze(track).phases, held = await find(shots, track) ?? assert.fail('no bat'), sure = held.flatMap((h, k) => (h.sure ? [k] : []))
+    assert.ok(sure.filter(k => k >= stance && k <= follow).length > 0.7 * (follow + 1 - stance), `seen in ${sure}`)
+    assert.deepEqual(sure.filter(k => k > follow + 1), [], `finished in ${follow}`)
+  }
+})
+
+test('a batter who finishes with one hand still holds the bat', async () => {
+  const { shots, track } = film(lunge.ideal()), { phases: { follow }, body: { scale } } = batting.analyze(track)
+  const frames = track.frames.map((f, k) => ({ ...f, p: f.p.map((q, i) => (i > 14 && i < 23 && i % 2 === 0 ? { ...q, y: q.y + 0.12 * scale * Math.min(1, Math.max(0, (k - follow) / 5)) } : q)) }))
+  const held = await find(shots, { ...track, frames }) ?? assert.fail('no bat'), after = held.slice(follow + 1)
+  assert.ok(after.filter(h => h.sure).length > 0.7 * after.length, `sure in ${after.filter(h => h.sure).length} of ${after.length} frames`)
+})
+
+test('a low ball filmed from high up, where the bat is seen beside the feet, is still followed', async () => {
+  const { shots, track } = film(lunge.ideal()), { phases: { stance, contact, follow }, body: { scale } } = batting.analyze(track), foot = track.frames[contact].p[27].y, up = foot - track.frames[contact].held!.tip.y
+  const held = await find(shots, { ...track, frames: track.frames.map(f => ({ ...f, p: f.p.map((q, i) => (i > 26 ? { ...q, y: q.y - up } : q)) })) }) ?? assert.fail('no bat')
+  assert.ok(held.slice(stance, follow + 1).filter(h => h.sure).length > 0.7 * (follow + 1 - stance))
+  for (let k = stance; k <= follow; k++) assert.ok(!held[k].sure || Math.hypot(held[k].tip.x - track.frames[k].held!.tip.x, held[k].tip.y - track.frames[k].held!.tip.y) < 0.17 * scale, `frame ${k - contact}`)
+})
+
+test('a body read upside down until the end of the clip leaves the bat of the swing', async () => {
+  const { shots, track } = film(lunge.ideal()), { stance, follow } = batting.analyze(track).phases, { height, frames } = track
+  const held = await find(shots, { ...track, frames: frames.map((f, k) => (k < frames.length - 5 ? f : { ...f, p: f.p.map(q => ({ ...q, y: height - q.y })) })) }) ?? assert.fail('no bat')
+  assert.ok(held.slice(stance, follow + 1).filter(h => h.sure).length > 0.7 * (follow + 1 - stance))
+})
+
 test('where nothing can be seen nothing is claimed, and giving up stops the search', async () => {
   const { shots, track } = film(lunge.ideal())
   assert.equal(await find({ ...shots, data: shots.data.map(() => shots.data[0]) }, track), null)

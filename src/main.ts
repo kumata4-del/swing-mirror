@@ -133,6 +133,7 @@ function enter(next: Sport, play: boolean, demo?: string | null) {
   $('layers').replaceChildren(...layerControls(options, sport, player.paint))
   $('tune').title = `${phaseLabel(sport, sport.anchor)}の位置を直す`
   panes.use(sport)
+  $('film').textContent = `撮影のコツ：${sport.filming}`
   player.use(sport)
   sort()
   open(desk.shown || (sport.demos.find(d => d.id === demo) ?? sport.demos[0]).id, play)
