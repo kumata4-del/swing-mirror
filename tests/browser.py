@@ -30,6 +30,11 @@ OVERFLOW = """() => {
     if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.overflowX !== 'visible' && row !== e && s.textOverflow !== 'ellipsis') bad.push(`cut ${name}`)
     if (e.matches('button, select, a.button, #layers label') && (r.height < 35.5 || r.width < 35.5)) bad.push(`small ${name} ${Math.round(r.width)}x${Math.round(r.height)}`)
   }
+  // The ground is at 92 % of a picture, the ankles a little above it. No name may lie on them.
+  for (const pane of document.querySelectorAll('.pane:not(.both)')) {
+    const [name, picture] = ['figcaption', 'canvas'].map(e => pane.querySelector(e).getBoundingClientRect())
+    if (name.height && name.bottom > picture.top + 0.85 * picture.height && name.top < picture.bottom) bad.push(`on the feet: ${pane.className} name ${Math.round(name.top)}-${Math.round(name.bottom)}, picture ${Math.round(picture.top)}-${Math.round(picture.bottom)}`)
+  }
   return bad
 }"""
 

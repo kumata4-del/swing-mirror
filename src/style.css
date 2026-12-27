@@ -226,14 +226,14 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .tip .slim { display: none }
   .shelf { grid-area: shelf; padding: 0 var(--edge) 0 10px }
   .panes { grid-area: panes; grid-template-columns: 1fr 1fr; margin-left: calc(var(--edge) - 12px) }
-  /* On the ground: above it the pictures are too low for a name that covers no head. */
-  figcaption, .own.ideal figcaption { top: auto; bottom: 2px; left: 12px; height: 28px; width: auto; max-width: calc(100% - 100px); padding: 0 6px; margin-left: -6px; flex-direction: row; align-items: center; gap: 8px; background: rgb(13 17 23 / .75); border-radius: 4px }
+  /* A row of its own below the pictures, which are too low for a name that covers neither head nor feet. */
+  figcaption, .own.ideal figcaption { position: relative; top: 0; left: 12px; height: 28px; width: auto; max-width: calc(100% - 100px); flex-direction: row; align-items: center; gap: 8px }
   figcaption b { flex: none }
   .who { height: 28px }
   /* Beside the button for the video there is only room for the sign. */
   .tools button:not(.choose) { font-size: 0 }
-  .when { left: auto; right: 12px; bottom: 6px }
-  .tuning figcaption, .tuning .own.ideal figcaption { top: 6px; bottom: auto; height: 40px; background: none }
+  .when { left: auto; right: 12px; bottom: 0; line-height: 28px }
+  .tuning figcaption, .tuning .own.ideal figcaption { position: absolute; top: 6px; height: 40px }
   .notice, .why { padding-left: 12px }
   .tune button { min-height: 36px }
   .bar { grid-area: bar; justify-content: space-between; gap: 0; padding: 0 var(--edge) 4px 10px }
