@@ -591,11 +591,11 @@ def pitch(s: Test, videos: pathlib.Path):
     page.set_viewport_size(dict(zip(("width", "height"), VIEWS[s.view])))
 
     # An ideal with a name belongs to its sport.
-    page.locator(".pane.ideal .who").fill("山本投手")
+    page.locator(".pane.ideal .who").fill("見本A")
     page.keyboard.press("Enter")
     page.click(".keep")
     kept.wait_for(state="visible")
-    s.check("the ideal is kept", kept.all_inner_texts() == ["山本投手"])
+    s.check("the ideal is kept", kept.all_inner_texts() == ["見本A"])
     small = kept.locator("img").evaluate(FACE)
     s.check("its picture shows the pitcher", small > 0.12, small)
     sums = numbers()
@@ -607,14 +607,14 @@ def pitch(s: Test, videos: pathlib.Path):
     s.check("batting has nothing of it", not page.is_visible("#shelf") and kept.count() == 0 and page.locator(".file").all_inner_texts()[0] != "ideal.mp4", page.locator(".file").all_inner_texts())
     page.click("#sport button:has-text('ピッチング')")
     s.settle()
-    s.check("and pitching still has it", kept.all_inner_texts() == ["山本投手"] and numbers() == sums and page.locator(".file").all_inner_texts() == ["ideal.mp4", "elbow.webm"])
+    s.check("and pitching still has it", kept.all_inner_texts() == ["見本A"] and numbers() == sums and page.locator(".file").all_inner_texts() == ["ideal.mp4", "elbow.webm"])
     page.reload()
     kept.wait_for(state="visible")
     kept.first.click()
-    page.wait_for_function("() => document.querySelector('.who').value === '山本投手'")
+    page.wait_for_function("() => document.querySelector('.who').value === '見本A'")
     page.keyboard.press("5")
     s.settle()
-    s.check("one press after a reload brings it back", kept.first.get_attribute("aria-pressed") == "true" and page.inner_text(".total h2").replace("\n", "") == "山本投手との一致度", page.inner_text(".total h2"))
+    s.check("one press after a reload brings it back", kept.first.get_attribute("aria-pressed") == "true" and page.inner_text(".total h2").replace("\n", "") == "見本Aとの一致度", page.inner_text(".total h2"))
     s.shot("back")
 
 
@@ -775,9 +775,9 @@ def models(s: Test, videos: pathlib.Path):
     # Its name, letter by letter, everywhere.
     who, keep = page.locator(".pane.ideal .who"), page.locator(".keep")
     who.click()
-    page.keyboard.type("大谷選手")
-    named = lambda: (page.inner_text(".total h2").replace("\n", ""), page.inner_text(".legend .ideal"), "大谷選手" in page.inner_text(".advice li p"))
-    s.check("the name is in the headline, the table and the advice while it is typed", named() == ("大谷選手との一致度", "大谷選手", True), named())
+    page.keyboard.type("見本A")
+    named = lambda: (page.inner_text(".total h2").replace("\n", ""), page.inner_text(".legend .ideal"), "見本A" in page.inner_text(".advice li p"))
+    s.check("the name is in the headline, the table and the advice while it is typed", named() == ("見本Aとの一致度", "見本A", True), named())
     # A press as long as that of a finger: what it hits must still be there when it ends.
     page.click("#result button:has-text('レポートを保存')", delay=150)
     page.wait_for_selector("dialog img")
@@ -785,7 +785,7 @@ def models(s: Test, videos: pathlib.Path):
     page.click("dialog button:has-text('閉じる')")
     who.click()
     page.keyboard.press("Enter")
-    s.check("enter puts the keyboard away", not who.evaluate("e => e === document.activeElement") and who.input_value() == "大谷選手")
+    s.check("enter puts the keyboard away", not who.evaluate("e => e === document.activeElement") and who.input_value() == "見本A")
     # Contact by hand, one frame later.
     page.click("#tune")
     page.locator(".pane.ideal .tune button").nth(1).click()
@@ -811,7 +811,7 @@ def models(s: Test, videos: pathlib.Path):
     if s.view == "pc":
         shelf, line = page.locator(".shelf").bounding_box(), tip.bounding_box()
         s.check("the row of ideals scrolls beside the words instead of pushing them down", abs(shelf["y"] + shelf["height"] / 2 - line["y"] - line["height"] / 2) < 8 and shelf["x"] + shelf["width"] <= line["x"], (shelf, line))
-    s.check("it is kept, and said so", pick.all_inner_texts() == ["大谷選手"] and pick.get_attribute("aria-pressed") == "true" and "大谷選手をマイ見本に保存しました" in tip.inner_text(), tip.inner_text())
+    s.check("it is kept, and said so", pick.all_inner_texts() == ["見本A"] and pick.get_attribute("aria-pressed") == "true" and "見本Aをマイ見本に保存しました" in tip.inner_text(), tip.inner_text())
     s.check("the row is calm again", "bad" not in (tip.get_attribute("class") or ""))
     small = pick.locator("img").evaluate("async e => { await e.decode(); const c = new OffscreenCanvas(96, 96).getContext('2d'); c.drawImage(e, 0, 0); return c.getImageData(0, 0, 96, 96).data.reduce(([a, b], v, i) => i % 4 ? [a, b] : [Math.min(a, v), Math.max(b, v)], [255, 0]) }")
     s.check("its picture shows somebody", small[1] - small[0] > 100, small)
@@ -824,10 +824,10 @@ def models(s: Test, videos: pathlib.Path):
     s.check("another video starts without a name", who.input_value() == "" and page.inner_text(".total h2").replace("\n", "") == "お手本との一致度")
     keep.click()
     page.wait_for_function("() => document.querySelectorAll('.model').length === 2")
-    who.fill("イチロー選手")
+    who.fill("見本B")
     pick.first.click(delay=150)
-    page.wait_for_function("() => document.querySelector('.who').value === '大谷選手'")
-    s.check("a name given later is kept as well, and the press that ended it counts", pick.all_inner_texts() == ["大谷選手", "イチロー選手"] and pick.first.get_attribute("aria-pressed") == "true", pick.all_inner_texts())
+    page.wait_for_function("() => document.querySelector('.who').value === '見本A'")
+    s.check("a name given later is kept as well, and the press that ended it counts", pick.all_inner_texts() == ["見本A", "見本B"] and pick.first.get_attribute("aria-pressed") == "true", pick.all_inner_texts())
     s.fits("two kept")
     s.shot("two")
 
@@ -841,7 +841,7 @@ def models(s: Test, videos: pathlib.Path):
     page.wait_for_function(DONE, arg=IDEAL)
     page.keyboard.press("4")
     s.settle()
-    s.check("one press after a reload brings back the name, the contact set by hand and the numbers", (who.input_value(), auto.text_content(), page.inner_text(".metrics")) == ("大谷選手", moved, numbers), (who.input_value(), auto.text_content(), moved))
+    s.check("one press after a reload brings back the name, the contact set by hand and the numbers", (who.input_value(), auto.text_content(), page.inner_text(".metrics")) == ("見本A", moved, numbers), (who.input_value(), auto.text_content(), moved))
     drawn = s.look("ideal")
     s.check("and the pictures", same(drawn, before), (counts(before), counts(drawn)))
     page.click("#tune")
@@ -855,11 +855,11 @@ def models(s: Test, videos: pathlib.Path):
     s.shot("back_full", full=True)
     page.click("[data-view=overlay]")
     s.settle()
-    s.check("the overlay calls the ideal by its name", page.inner_text(".mix .ideal") == "大谷選手")
+    s.check("the overlay calls the ideal by its name", page.inner_text(".mix .ideal") == "見本A")
     s.fits("overlay with a name")
     s.shot("back_overlay")
     pick.nth(1).click()
-    page.wait_for_function("() => document.querySelector('.mix .ideal').textContent === 'イチロー選手'")
+    page.wait_for_function("() => document.querySelector('.mix .ideal').textContent === '見本B'")
     s.check("the next one with one press, also in the overlay", pick.nth(1).get_attribute("aria-pressed") == "true")
     page.locator(".mix input").fill("0.5")
     page.click("#shelf button:has-text('内蔵のお手本')")
@@ -878,17 +878,17 @@ def models(s: Test, videos: pathlib.Path):
     page.locator(".drop-it").first.click()
     page.click("dialog button:has-text('削除する')")
     page.wait_for_function("() => document.querySelectorAll('.model').length === 1")
-    s.check("removed, but still on show", pick.all_inner_texts() == ["イチロー選手"] and who.input_value() == "大谷選手" and keep.is_visible())
+    s.check("removed, but still on show", pick.all_inner_texts() == ["見本B"] and who.input_value() == "見本A" and keep.is_visible())
 
     keep.click()
     page.wait_for_function("() => document.querySelectorAll('.model').length === 2")
-    s.check("and can be kept again", pick.all_inner_texts() == ["イチロー選手", "大谷選手"])
+    s.check("and can be kept again", pick.all_inner_texts() == ["見本B", "見本A"])
 
     # No storage at all.
     page.evaluate("() => Object.defineProperty(window, 'indexedDB', { value: undefined })")
     pick.first.click()
     page.locator("#tip.bad").wait_for()
-    s.check("a browser that keeps nothing is explained, and the comparison stays", "保存を使えません" in tip.inner_text() and who.input_value() == "大谷選手" and len(s.titles()) > 0, tip.inner_text())
+    s.check("a browser that keeps nothing is explained, and the comparison stays", "保存を使えません" in tip.inner_text() and who.input_value() == "見本A" and len(s.titles()) > 0, tip.inner_text())
     s.fits("no storage")
 
 
@@ -910,6 +910,23 @@ COPY = """name => new Promise(done => {
       footage.get(id).onsuccess = clip => { models.add({ ...model, name }).onsuccess = to => footage.put(clip.target.result, to.target.result) }
     }
     all.oncomplete = () => { ask.result.close(); done() }
+  }
+})"""
+
+# Another tab gives that name right behind the next footage this one writes: its transaction already waits for the end of that one.
+BEHIND = """name => new Promise(done => {
+  const ask = indexedDB.open('swingmirror', 1), { put } = IDBObjectStore.prototype
+  ask.onsuccess = () => {
+    IDBObjectStore.prototype.put = function (...what) {
+      if (this.name === 'footage') {
+        IDBObjectStore.prototype.put = put
+        const all = ask.result.transaction('models', 'readwrite'), models = all.objectStore('models')
+        models.getAll().onsuccess = ({ target: { result: [model] } }) => models.put({ ...model, name })
+        all.oncomplete = () => ask.result.close()
+      }
+      return put.apply(this, what)
+    }
+    done()
   }
 })"""
 
@@ -948,7 +965,12 @@ def tabs(s: Test, videos: pathlib.Path):
         tab.locator(".model .pick").first.click()
         tab.wait_for_function("name => document.querySelector('.who').value === name", arg=name)
 
-    def retake(tab, slow):
+    def rename(tab, name):
+        tab.locator(".pane.ideal .who").fill(name)
+        tab.keyboard.press("Enter")
+        tab.wait_for_function("name => document.querySelector('.model .pick[aria-pressed=true]')?.textContent === name", arg=name)
+
+    def retake(tab, slow, meanwhile=lambda: None):
         # Browsers slow down whatever waits in a tab behind another one.
         tab.bring_to_front()
         if not tab.is_visible(".pane.ideal .retake"):
@@ -958,6 +980,7 @@ def tabs(s: Test, videos: pathlib.Path):
         tab.select_option("dialog select", slow)
         tab.click("dialog button:has-text('ここを解析')")
         tab.wait_for_function("() => [...document.querySelectorAll('.busy')].some(b => !b.hidden)")
+        meanwhile()
         tab.wait_for_function(DONE, arg=IDEAL, timeout=150000)
         # Off until everything is written.
         tab.wait_for_function("() => !document.querySelector('.keep').disabled")
@@ -970,16 +993,40 @@ def tabs(s: Test, videos: pathlib.Path):
 
     page.set_input_files(".pane.ideal input[type=file]", videos / "ideal.mp4")
     page.wait_for_function(DONE, arg=IDEAL, timeout=150000)
-    page.locator(".pane.ideal .who").fill("山本投手")
+    page.locator(".pane.ideal .who").fill("見本A")
     keep.click()
     page.locator(".model").wait_for()
 
+    # Another name over there. Nobody has touched it here, where the page still shows the one before.
+    names = lambda: ([m["name"] for m in stored()], page.input_value(".pane.ideal .who"), page.inner_text(".total h2").replace("\n", ""), page.locator(".model .pick").all_inner_texts())
+    take(other, "見本A")
+    rename(other, "見本B")
+    retake(page, "16")
+    s.check("a retake keeps the name the other tab has given, and shows it", names() == (["見本B"], "見本B", "見本Bとの一致度", ["見本B"]) and "見本Bをマイ見本に保存しました" in tip.inner_text(), (names(), tip.inner_text()))
+    take(page, "見本B")
+    s.check("also after a reload", names()[0] == ["見本B"], names())
+    take(other, "見本B")
+    rename(other, "見本C")
+
+    def begin():
+        """Not finished, so not written yet either. While tuning, a phone has no room for the name."""
+        if not page.is_visible(".pane.ideal .who"):
+            page.click("#tune")
+        page.locator(".pane.ideal .who").fill("見本A")
+
+    retake(page, "1", begin)
+    s.check("but a name typed here meanwhile is not lost to it", names() == (["見本A"], "見本A", "見本Aとの一致度", ["見本A"]), names())
+
+    page.evaluate(BEHIND, "見本B")
     retake(page, "2")
     first = stored()
     s.check("a retake in the same tab takes its place", len(first) == 1 and pressed(page) == 1 and "保存しました" in tip.inner_text(), (first, tip.inner_text()))
+    s.check("a name given over there right after that is not written over", first[0]["name"] == "見本B" and page.locator(".model .pick").all_inner_texts() == ["見本B"], first)
+    take(other, "見本B")
+    rename(other, "見本A")
 
     # Analysed again at another speed over there, which leaves fewer frames. One of the footage before means nothing in the new one.
-    take(other, "山本投手")
+    take(other, "見本A")
     retake(other, "1")
     second = stored()
     s.check("the other tab has put new footage in its place", len(second) == 1 and second[0]["frames"] < first[0]["frames"], (first, second))
@@ -990,7 +1037,7 @@ def tabs(s: Test, videos: pathlib.Path):
     s.fits("old footage")
     s.shot("old_footage")
     page.click("#tune")
-    take(other, "山本投手")
+    take(other, "見本A")
     s.check("the kept one still opens", pressed(other) == 1 and "bad" not in (other.get_attribute("#tip", "class") or ""), other.inner_text("#tip"))
     if not pressed(page):
         page.locator(".model .pick").first.click()
@@ -999,7 +1046,7 @@ def tabs(s: Test, videos: pathlib.Path):
 
     # Removed over there, and given another name here.
     remove(other)
-    page.locator(".pane.ideal .who").fill("田中投手")
+    page.locator(".pane.ideal .who").fill("見本B")
     page.keyboard.press("Enter")
     told("a new name for a removed one is not lost without a word", ["もう保存されていません", "この見本を端末に保存"])
     s.check("the row shows it no more", page.locator(".model").count() == 0 and stored() == [], stored())
@@ -1007,11 +1054,11 @@ def tabs(s: Test, videos: pathlib.Path):
     if keep.is_visible():
         keep.click()
         page.locator(".model").wait_for()
-        s.check("and it can be kept again under that name", [m["name"] for m in stored()] == ["田中投手"] and pressed(page) == 1, stored())
+        s.check("and it can be kept again under that name", [m["name"] for m in stored()] == ["見本B"] and pressed(page) == 1, stored())
 
     # Removed over there, and analysed again here.
     if stored():
-        take(other, "田中投手")
+        take(other, "見本B")
         remove(other)
         retake(page, "1")
         told("a retake does not bring back what was removed", ["もう保存されていません", "この見本を端末に保存"])
@@ -1044,28 +1091,28 @@ def tabs(s: Test, videos: pathlib.Path):
     s.settle()
     s.check("good news is told once", "保存しました" in said and "保存しました" not in tip.inner_text(), (said, tip.inner_text()))
 
-    def rename():
-        page.locator(".pane.ideal .who").fill("佐藤投手")
+    def another():
+        page.locator(".pane.ideal .who").fill("見本C")
         page.keyboard.press("Enter")
 
     def drop():
         page.locator(".drop-it").first.click()
         page.click("dialog button:has-text('削除する')")
 
-    late("renamed", rename)
+    late("renamed", another)
     late("removed", drop)
 
     # The word is about the ideal it names, whichever is on show by then.
     page.evaluate(COPY, "控えの投手")
-    take(page, "田中投手")
-    take(other, "田中投手")
+    take(page, "見本B")
+    take(other, "見本B")
     remove(other)
-    page.locator(".pane.ideal .who").fill("鈴木投手")
+    page.locator(".pane.ideal .who").fill("見本D")
     # As a finger does it: the end of the change and the press come together.
     page.evaluate("() => { document.querySelector('.who').blur(); document.querySelectorAll('.model .pick')[1].click() }")
     page.wait_for_function("() => document.querySelector('.who').value === '控えの投手' && document.querySelector('#tip.bad')")
     s.settle()
-    s.check("the next one on show is not said to be gone", tip.inner_text() == "鈴木投手：この見本は、もう保存されていません。" and pressed(page) == 1 and not keep.is_visible(), tip.inner_text())
+    s.check("the next one on show is not said to be gone", tip.inner_text() == "見本D：この見本は、もう保存されていません。" and pressed(page) == 1 and not keep.is_visible(), tip.inner_text())
     s.fits("another one on show")
 
     # Seen to be gone from the list alone.

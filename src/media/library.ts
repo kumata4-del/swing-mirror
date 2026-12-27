@@ -69,15 +69,16 @@ async function rewrite(id: number, rev: number | undefined, footed: boolean, wri
   if (!fits(old)) throw new Adrift(trouble.replaced)
 }
 
-/** Keeps a clip, in place of the footage `rev` of an earlier one when `model` has its id. Resolves to its place. */
-export async function save({ id, rev, ...model }: Omit<Model, 'id'> & { id?: number }, clip: FileClip): Promise<{ id: number; rev: number }> {
+/** Keeps a clip, in place of the footage `rev` of an earlier one when `model` has its id. A name that is still the `known` one gives way to what is kept there by now, because another tab may have changed it. Resolves to its place and its name. */
+export async function save({ id, rev, known, ...model }: Omit<Model, 'id'> & { id?: number; known?: string }, clip: FileClip): Promise<{ id: number; rev: number; name: string }> {
   if (id) await detach(clip)
   const { name, slow, at, track, pictures } = clip
   // Safari has none left where another tab removed the entry it came from. The rest is worth keeping.
   const file = await clip.file.slice(0, 1).arrayBuffer().then(() => clip.file, () => new File([], name))
   const kept: Kept = { name, file, slow, at, track, pictures: await Promise.all(pictures.map(p => p.arrayBuffer())) }
   const entry = { ...model, rev: Math.random() }
-  if (id) await rewrite(id, rev, true, (_, models, footage) => {
+  if (id) await rewrite(id, rev, true, (old, models, footage) => {
+    if (entry.name === known) entry.name = old.name
     models.put({ ...entry, id })
     footage.put(kept, id!)
   })
@@ -88,7 +89,7 @@ export async function save({ id, rev, ...model }: Omit<Model, 'id'> & { id?: num
   }) as number
   // Browsers clear out what they were not asked to keep.
   navigator.storage?.persist?.().catch(() => {})
-  return { id, rev: entry.rev }
+  return { id, rev: entry.rev, name: entry.name }
 }
 
 /** Another name, or another anchor in the footage `rev`. */

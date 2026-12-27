@@ -225,9 +225,9 @@ async function pick(id: number | null) {
     // Until its retake is written, its place has the footage before.
     if (id === writing.id) await writing.done
     if (jobs.ideal !== job || id === present()) return
-    const slot = id === null ? { clip: sport.demos[0].ideal(true) } : { ...(await library.open(id)), id }
+    const slot: Omit<Slot, 'flip'> = id === null ? { clip: sport.demos[0].ideal(true) } : { ...(await library.open(id)), id }
     if (jobs.ideal !== job) return slot.clip.close()
-    put('ideal', { ...slot, flip: false }, !waiting)
+    put('ideal', { ...slot, known: slot.name, flip: false }, !waiting)
   } catch (e) {
     if (jobs.ideal === job) complain(e, at, kept.find(m => m.id === id))
     else relist().catch(() => {})
@@ -238,15 +238,18 @@ let writing: { id?: number; done?: Promise<void> } = {}
 
 /** Keeps the ideal on show in this browser, after a retake in the place of the one `before`. It has that place only once it is in it, or a change would go to the footage before. */
 async function keep(before?: Slot) {
-  const at = sport, slot = desk.pairs.get(MINE)!.ideal, { name = '', anchor } = slot, { id, rev } = before ?? {}
+  const at = sport, slot = desk.pairs.get(MINE)!.ideal, { name = '', anchor } = slot, { id, rev, known } = before ?? {}
   shelf.saving(true)
   try {
-    Object.assign(slot, await library.save({ id, rev, sport: sport.id, name, anchor, face: await portrait(sides.ideal, sport) }, slot.clip as FileClip))
+    const now = await library.save({ id, rev, known, sport: sport.id, name, anchor, face: await portrait(sides.ideal, sport) }, slot.clip as FileClip)
+    const typed = (slot.name ?? '') !== name
+    Object.assign(slot, now, { known: now.name }, typed && { name: slot.name })
     // Its next retake may have been asked for already.
-    if (before) before.rev = slot.rev
+    if (before) Object.assign(before, { rev: slot.rev, name: slot.name, known: slot.known })
+    if (!typed && now.name !== name && desk.pairs.get(desk.shown)!.ideal === slot) refresh()
     say(at, { text: `${slot.name || '名前のない見本'}をマイ見本に保存しました。次からはワンタップです。` })
-    // It may have got its name while it was being written.
-    await update(slot, { name: slot.name ?? '', anchor: slot.anchor }, at)
+    // Only what was changed here while it was being written: the rest may be from before what another tab has done since.
+    await update(slot, { ...(typed && { name: slot.name }), ...(slot.anchor !== anchor && { anchor: slot.anchor }) }, at)
   } catch (e) {
     complain(e, at, slot)
   } finally {
@@ -260,6 +263,7 @@ async function update(slot: Slot, part: Pick<Slot, 'name' | 'anchor'>, at = spor
   if (!id) return
   try {
     await library.change(id, part, rev)
+    if (part.name !== undefined) slot.known = part.name
     await relist()
   } catch (e) {
     // Not the one it was any more: it can be kept again.

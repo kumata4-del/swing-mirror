@@ -338,7 +338,7 @@ const LONG: Advice = {
 
 test('the report is a full 1600 by 900 sheet with every text inside it and clear of the others', async () => {
   for (const count of [0, 1, 2, 3]) {
-    for (const [name, who] of [['', 'お手本'], ['a.mp4', '大谷選手'], ['長い名前の動画'.repeat(30) + '🏏.mov', 'ウラディーミル・ゲレーロ・ジュニア選手']]) {
+    for (const [name, who] of [['', 'お手本'], ['a.mp4', '見本A'], ['長い名前の動画'.repeat(30) + '🏏.mov', 'テスト・ナガイナマエノ・ミホンエー選手']]) {
       const canvas = createCanvas(1, 1)
       let book!: ReturnType<typeof notebook>
       const paper = {

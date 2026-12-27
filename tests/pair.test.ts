@@ -74,8 +74,8 @@ test('a name takes the place of the usual word wherever the two sides are told a
     const inside = (what: unknown): Node[] => (what instanceof Node ? [what, ...what.all.flatMap(inside)] : [])
     return { text: read(root), spoken: inside(root).map(n => n['aria-label']).filter(Boolean).join() }
   }
-  const { text, spoken } = words('大谷選手')
-  for (const part of ['大谷選手との一致度', '大谷選手自分差', '大谷選手一言']) assert.ok(text.includes(part), part)
-  assert.ok(spoken.includes(' 大谷選手') && !spoken.includes('お手本'))
+  const { text, spoken } = words('見本A')
+  for (const part of ['見本Aとの一致度', '見本A自分差', '見本A一言']) assert.ok(text.includes(part), part)
+  assert.ok(spoken.includes(' 見本A') && !spoken.includes('お手本'))
   for (const none of [undefined, '']) assert.ok(words(none).text.includes('お手本との一致度') && words(none).text.includes('お手本自分差'))
 })
