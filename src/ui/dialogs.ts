@@ -33,6 +33,16 @@ export function reportDialog(blob: Blob, name: string): void {
   ], () => URL.revokeObjectURL(url))
 }
 
+/** Asks once before a kept ideal is gone for good. */
+export function removeDialog(name: string, onRemove: () => void): void {
+  const dialog = modal('見本の削除', [
+    el('p', {}, `${name}をマイ見本から削除しますか？ 端末に保存した動画も消えます。`),
+    el('div', { className: 'row' },
+      el('button', { type: 'button', className: 'primary', onclick: () => { onRemove(); dialog.close() } }, '削除する'),
+      el('button', { type: 'button', className: 'plain', onclick: () => dialog.close() }, 'やめる')),
+  ], () => {})
+}
+
 /** For footage with several swings, or where the wrong moment was found. Slow motion is corrected here too. */
 export function retakeDialog(clip: FileClip, moment: string, onTake: (at: number, slow: number | undefined) => void): void {
   const url = URL.createObjectURL(clip.file)

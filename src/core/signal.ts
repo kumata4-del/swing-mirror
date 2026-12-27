@@ -45,8 +45,8 @@ export function median(x: number[]): number {
   return x.toSorted((a, b) => a - b)[x.length >> 1]
 }
 
-/** Raw landmarks to something that can be measured. Null when there is no person in most of the clip. */
-export function clean(raw: RawTrack): Track | null {
+/** Raw landmarks to something that can be measured. Null when there is no person in most of the clip. joined: both hands hold the same thing. */
+export function clean(raw: RawTrack, joined = false): Track | null {
   const { frames } = raw
   const t = frames.map(f => f.t)
   const seen = frames.filter(f => f.p?.length === 33 && f.w?.length === 33).length
@@ -81,9 +81,12 @@ export function clean(raw: RawTrack): Track | null {
       const dx = m.x[k + 1] - m.x[k - 1], dy = m.y[k + 1] - m.y[k - 1]
       return Math.hypot(m.x[k] - m.x[k - 1] - u * dx, m.y[k] - m.y[k - 1] - u * dy) > Math.max(0.08 * tall, Math.hypot(dx, dy))
     })
-    off.forEach((bad, k) => bad && lists[i].forEach(x => (x[k] = NaN)))
+    // Two in a row that do not agree are no mistake of an arm: the movement itself is that fast.
+    const arm = i >= 13 && i <= 22
+    off.forEach((bad, k) => bad && !(arm && (off[k - 1] || off[k + 1])) && lists[i].forEach(x => (x[k] = NaN)))
   }
   fillAll()
+  if (joined) join()
 
   const done = marks.map((m, i) => {
     const sigma = i >= 13 && i <= 22 ? SIGMA.arm : SIGMA.body
@@ -96,6 +99,19 @@ export function clean(raw: RawTrack): Track | null {
       p: done.map(m => ({ x: m.x[k], y: m.y[k], v: m.v[k] })),
       w: done.map(m => ({ x: m.wx[k], y: m.wy[k], z: m.wz[k] })),
     })),
+  }
+
+  /** The model leaves a hidden hand somewhere near the body. The less it is seen, the nearer it comes to its partner, and its elbow follows halfway.
+   * shortcut: takes both hands to be together in every frame, also after one has let go. Upgrade when a finish with one hand has to be right. */
+  function join() {
+    for (let k = 0; k < t.length; k++) {
+      const [left, right] = [15, 16].map(i => marks[i].v[k] + 0.02), n = left < right ? 0 : 1, share = 1 - Math.min(left, right) / Math.max(left, right)
+      for (const i of [15, 17, 19, 21]) lists[i + n].slice(0, 5).forEach((x, axis) => {
+        const way = (lists[i + 1 - n][axis][k] - x[k]) * share
+        x[k] += way
+        if (i === 15) lists[13 + n][axis][k] += way / 2
+      })
+    }
   }
 
   /** Finds the cheapest story of which frames have the two sides swapped, and swaps those back. Being swapped costs a little all the time, so legs that really cross are left alone. */

@@ -31,7 +31,7 @@ test('the offline copy knows every built file and its content', { skip }, () => 
 })
 
 test('the worker keeps only the right files, answers without a connection and lives without its cache', { skip }, async () => {
-  const scope = 'https://a.test/app/', page = 'index.html', model = 'mediapipe/pose_landmarker_lite.task'
+  const scope = 'https://a.test/app/', page = 'index.html', model = 'mediapipe/pose_landmarker_full.task'
   const kept = new Map<string, Response>(), on: Record<string, (e: object) => void> = {}
   let online = true, broken = false, filter = false, asked = 0
   const from = (url: string) => {

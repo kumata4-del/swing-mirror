@@ -60,7 +60,7 @@ export function album(blobs: Blob[], onload: () => void) {
       closed = true
       for (const picture of ready.values()) picture.close()
       ready.clear()
-      blobs.length = 0
+      blobs = []
     },
   }
 }

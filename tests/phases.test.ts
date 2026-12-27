@@ -38,6 +38,15 @@ test('both real swings have their phases where a person sees them', () => {
   check('right-back-24fps', raw => raw, { stance: 0, load: 0, stride: 0, contact: 1 / 24, follow: 0 })
 })
 
+test('the way a video goes through the app gives the same phases to a frame, and normal speed stays normal', () => {
+  for (const name of FIXTURES) {
+    const { raw, truth } = fixture(name, '-full'), a = analyze(clean(raw, true)!)
+    assert.deepEqual(a.facing, FACING[name], name)
+    for (const p of PHASES) assert.ok(a.phases[p] >= truth[p][0] - 1 && a.phases[p] <= truth[p][1] + 1, `${name}: ${p} at ${a.phases[p]}, not ${truth[p]}`)
+    assert.equal(batting.guessSlow(read(raw)), 1, name)
+  }
+})
+
 test('a mirror image has the same phases and the other facing', () => {
   for (const name of FIXTURES) {
     const { raw } = fixture(name), a = analyze(read(raw)), b = analyze(read(reflected(raw)))

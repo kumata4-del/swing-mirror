@@ -11,6 +11,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOCK = pathlib.Path.home() / "orca/projects/.chrome_webgl.lock"
+# This computer under a name that is neither localhost nor https, as a phone in the same network sees it: browsers then hide WebCodecs and more.
+LAN = "lan.test"
 VIEWS = {"pc": (1440, 900), "tate": (390, 844), "yoko": (844, 390)}
 
 
@@ -66,7 +68,7 @@ def site(folder: pathlib.Path = ROOT / "docs"):
 @contextlib.contextmanager
 def chrome():
     with chrome_lock(), sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome", args=["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"])
+        browser = p.chromium.launch(channel="chrome", args=["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu", f"--host-resolver-rules=MAP {LAN} 127.0.0.1"])
         try:
             yield browser
         finally:
@@ -74,9 +76,11 @@ def chrome():
 
 
 def open_page(browser, url: str, view: str = "pc", query: str = "", **options):
-    """A page, and the list of everything that goes wrong on it."""
+    """A page, and the list of everything that goes wrong on it. The phones come over plain http."""
     width, height = VIEWS[view]
     phone = view != "pc"
+    if phone:
+        url = url.replace("127.0.0.1", LAN)
     context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone, locale="ja-JP", accept_downloads=True, **options)
     page = context.new_page()
     trouble: list[str] = []

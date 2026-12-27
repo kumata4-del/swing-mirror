@@ -54,13 +54,18 @@ export async function renderReport(canvas: HTMLCanvasElement, r: Report): Promis
   write(r.sport.label, LEFT + 40 + brand + 18, 50, BOLD(18), COLOR.dim)
   write(r.date.toLocaleDateString('ja-JP', { dateStyle: 'long' }), TABLE - 44, 50, PLAIN(18), COLOR.dim, 'right')
 
+  const fit = (text: string, width: number, font: string) => {
+    ctx.font = font
+    return shorten(ctx, text, width)
+  }
+
   // The two pictures
   sides.forEach((s, n) => {
     const x = LEFT + n * (PANEL.w + PANEL.gap)
-    const name = write(n ? '自分' : 'お手本', x, PANEL.y - 12, BOLD(20), COLOR[s.role])
-    ctx.font = PLAIN(17)
-    write(shorten(ctx, s.clip.name, PANEL.w - name - 24), x + name + 12, PANEL.y - 13, PLAIN(17), COLOR.dim)
-    drawPanel(ctx, { x, y: PANEL.y, w: PANEL.w, h: PANEL.h }, s, frame(s), { picture: true, bones: true, trace: true, headLine: true }, r.sport, true)
+    const name = write(fit(s.name, PANEL.w - 70, BOLD(20)), x, PANEL.y - 12, BOLD(20), COLOR[s.role])
+    // Beside a name it says whose picture this is, and that is worth more than the name of a file.
+    write(fit(!n && s.name !== 'お手本' ? 'お手本' : s.clip.name, PANEL.w - name - 24, PLAIN(17)), x + name + 12, PANEL.y - 13, PLAIN(17), COLOR.dim)
+    drawPanel(ctx, { x, y: PANEL.y, w: PANEL.w, h: PANEL.h }, s, frame(s), { picture: true, bones: true, tool: true, trace: true, headLine: true }, r.sport, true)
   })
   const seam = LEFT + PANEL.w + PANEL.gap / 2, foot = PANEL.y + PANEL.h
   const phase = r.sport.phases.find(p => p.id === r.sport.anchor)!.label
@@ -71,14 +76,16 @@ export async function renderReport(canvas: HTMLCanvasElement, r: Report): Promis
   write(phase, seam, foot - 9, BOLD(17), COLOR.text, 'center')
 
   // Overall match, on the same edge as the scores under it
-  write('お手本との一致度', TABLE, 86, BOLD(24))
   const points = write('点', RIGHT, 86, BOLD(20), COLOR.text, 'right')
-  write(String(Math.round(r.match)), RIGHT - points - 6, 86, DIGITS(86), COLOR.text, 'right')
+  const digits = write(String(Math.round(r.match)), RIGHT - points - 6, 86, DIGITS(86), COLOR.text, 'right')
+  const than = 'との一致度', room = RIGHT - points - digits - 30 - TABLE
+  ctx.font = BOLD(24)
+  write(fit(r.ideal.name, room - ctx.measureText(than).width, BOLD(24)) + than, TABLE, 86, BOLD(24))
 
   // Metrics
   const top = 140, step = (foot - top) / r.metrics.length
   const col = { ideal: TABLE + 274, self: TABLE + 376, diff: TABLE + 456, scale: TABLE + 486, end: RIGHT - 56 }
-  write('お手本', col.ideal, top - 12, BOLD(15), COLOR.ideal, 'right')
+  write(fit(r.ideal.name, col.ideal - TABLE, BOLD(15)), col.ideal, top - 12, BOLD(15), COLOR.ideal, 'right')
   write('自分', col.self, top - 12, BOLD(15), COLOR.self, 'right')
   write('差', col.diff, top - 12, BOLD(15), COLOR.dim, 'right')
   write('点数', RIGHT, top - 12, BOLD(15), COLOR.dim, 'right')

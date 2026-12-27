@@ -3,6 +3,7 @@
     python tests/browser.py pc,tate,yoko play      python tests/browser.py pc files
 
 play: demos, player, both views, layers, mirror, hand-made sync, report. files: two uploaded videos, bad files, offline.
+models: a video as the ideal, its name, kept, back after a reload with one press, removed, no room, no storage.
 --shots DIR keeps pictures to look at. Needs: pip install playwright, Google Chrome, ffmpeg, npm run build.
 """
 import base64
@@ -23,8 +24,10 @@ OVERFLOW = """() => {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e)
     if (!r.width || !r.height || e.closest('svg[hidden]') || (s.position === 'absolute' && r.width <= 1)) continue
     const name = `${e.tagName}.${e.className?.baseVal ?? e.className} "${e.textContent.trim().slice(0, 16)}"`
-    if (r.right > W + 1 || r.left < -1) bad.push(`out ${name} ${Math.round(r.left)}-${Math.round(r.right)}`)
-    if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.overflowX !== 'visible' && !e.classList.contains('file')) bad.push(`cut ${name}`)
+    // The row of kept ideals scrolls sideways, and long names end in dots.
+    const row = e.closest('#shelf')
+    if ((r.right > W + 1 || r.left < -1) && (!row || row === e)) bad.push(`out ${name} ${Math.round(r.left)}-${Math.round(r.right)}`)
+    if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.overflowX !== 'visible' && row !== e && s.textOverflow !== 'ellipsis') bad.push(`cut ${name}`)
     if (e.matches('button, select, a.button, #layers label') && (r.height < 35.5 || r.width < 35.5)) bad.push(`small ${name} ${Math.round(r.width)}x${Math.round(r.height)}`)
   }
   return bad
@@ -222,7 +225,7 @@ def play(s: Test):
         s.fits("layers open")
         s.shot("layers")
     before = s.look("self")
-    for i, name in enumerate(("映像", "骨格", "グリップ軌道", "頭の基準線")):
+    for i, name in enumerate(("映像", "骨格", "バットヘッド軌道", "グリップ軌道", "頭の基準線")):
         box = page.locator("#layers input").nth(i)
         box.uncheck()
         off = s.look("self")
@@ -502,16 +505,183 @@ def files(s: Test, videos: pathlib.Path):
     page.context.set_offline(False)
 
 
+def models(s: Test, videos: pathlib.Path):
+    """A favourite player as the ideal, from the first look at the page to the picture that is saved."""
+    page = s.page
+    page.wait_for_selector("#result h3")
+    page.keyboard.press("4")
+    s.settle()
+    s.check("a phone comes over plain http, where WebCodecs is hidden", page.evaluate("'VideoDecoder' in window") == (s.view == "pc"))
+    # Both buttons are there at first sight, in the colours of their sides and clear of everything else.
+    for role, words in (("ideal", "見本動画を選ぶ（好きな選手）"), ("self", "自分の動画を選ぶ")):
+        button, colour = page.locator(f".pane.{role} .choose"), page.evaluate("role => { const e = document.createElement('i'); e.className = role; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c }", role)
+        box = button.bounding_box()
+        seen = box["y"] >= 0 and box["y"] + box["height"] <= VIEWS[s.view][1]
+        s.check(f"the button for {role} is seen at once", seen and button.inner_text().replace("\n", "") == words and button.evaluate("e => getComputedStyle(e).backgroundColor") == colour, (box, button.inner_text()))
+        over = page.evaluate(COVERED, f".pane.{role} .choose")
+        s.check(f"and is clear of the rest: {role}", not [o for o in over if not o.startswith("CANVAS")], over)
+        with page.expect_file_chooser() as chooser:
+            button.click()
+        s.check(f"one press asks for the video: {role}", chooser.value.element.evaluate("e => e.closest('.pane').className").split()[1] == role)
+    tip = page.locator("#tip")
+    s.check("one line says what can be used", all(w in tip.inner_text() for w in ("MP4", "MOV", "画面収録", "外部送信ゼロ", "YouTube")) and tip.bounding_box()["height"] < 25, tip.inner_text())
+    s.check("nothing kept yet, nothing shown", not page.is_visible("#shelf"))
+    s.fits("first look")
+    s.shot("fresh")
+
+    # While a file is over the page both pictures say what it would become.
+    if s.view == "pc":
+        page.click("[data-view=overlay]")
+        page.evaluate("() => { const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(['x'], 'x.mp4')); dispatchEvent(new DragEvent('dragover', { dataTransfer, cancelable: true })) }")
+        s.check("both sides offer themselves to a dragged file, also from the overlay", page.locator(".target:visible").all_inner_texts() == ["見本動画（好きな選手）にする", "自分の動画にする"])
+        s.shot("dragging")
+        page.evaluate("() => dispatchEvent(new DragEvent('dragleave'))")
+        s.check("and stop when it leaves", page.locator(".target:visible").count() == 0)
+        page.click("[data-view=side]")
+
+    # The ideal alone: the demo stays as the athlete.
+    done = "() => [...document.querySelectorAll('.busy')].every(b => b.hidden) && document.querySelector('.pane.ideal').classList.contains('own')"
+    # Meanwhile the page always has some small thing to do. Whatever waits for an idle moment then takes a second, and there are more than a hundred pictures.
+    page.evaluate("() => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => window.rest || port2.postMessage(0); port2.postMessage(0) }")
+    began = time.monotonic()
+    page.set_input_files(".pane.ideal input[type=file]", videos / "ideal.mp4")
+    page.wait_for_function(done, timeout=150000)
+    took = time.monotonic() - began
+    page.evaluate("() => { window.rest = true }")
+    s.check("the analysis does not wait for the page to be idle", took < 60, f"{took:.1f} s")
+    page.keyboard.press("4")
+    s.settle()
+    s.check("only the ideal is replaced, and the demo beside it is judged as before", page.inner_text(".pane.self .file") == "体の突っ込み" and "頭が前へ" in s.titles()[0], f"{s.total()} {s.titles()}")
+    s.fits("own ideal")
+    s.shot("own")
+
+    # Its name, letter by letter, everywhere.
+    who, keep = page.locator(".pane.ideal .who"), page.locator(".keep")
+    who.click()
+    page.keyboard.type("大谷選手")
+    named = lambda: (page.inner_text(".total h2").replace("\n", ""), page.inner_text(".legend .ideal"), "大谷選手" in page.inner_text(".advice li p"))
+    s.check("the name is in the headline, the table and the advice while it is typed", named() == ("大谷選手との一致度", "大谷選手", True), named())
+    # A press as long as that of a finger: what it hits must still be there when it ends.
+    page.click("#result button:has-text('レポートを保存')", delay=150)
+    page.wait_for_selector("dialog img")
+    s.check("a press right after the last letter counts", page.locator("dialog img").count() == 1)
+    page.click("dialog button:has-text('閉じる')")
+    who.click()
+    page.keyboard.press("Enter")
+    s.check("enter puts the keyboard away", not who.evaluate("e => e === document.activeElement") and who.input_value() == "大谷選手")
+    # Contact by hand, one frame later.
+    page.click("#tune")
+    page.locator(".pane.ideal .tune button").nth(1).click()
+    auto = page.locator(".pane.ideal .tune button:has-text('自動に戻す')")
+    moved, numbers = auto.inner_text(), page.inner_text(".metrics")
+    s.fits("tuning with a name")
+    page.click("#tune")
+    page.keyboard.press("4")
+    before = s.look("ideal")
+
+    # No room at first: a word about it, and the page goes on. Chrome trusts an answer about free space for half a minute, so this is its first question.
+    pick, room, origin = page.locator(".model .pick"), page.context.new_cdp_session(page), page.evaluate("location.origin")
+    room.send("Storage.overrideQuotaForOrigin", {"origin": origin, "quotaSize": 100_000})
+    keep.click()
+    page.locator("#tip.bad").wait_for()
+    s.check("a full disk is explained", "空きが足りず" in tip.inner_text() and pick.count() == 0 and keep.is_enabled(), tip.inner_text())
+    s.fits("no room")
+    s.shot("full")
+    room.send("Storage.overrideQuotaForOrigin", {"origin": origin})
+    keep.click()
+    pick.wait_for(state="visible")
+    keep.wait_for(state="hidden")
+    s.check("it is kept, and said so", pick.all_inner_texts() == ["大谷選手"] and pick.get_attribute("aria-pressed") == "true" and "大谷選手をマイ見本に保存しました" in tip.inner_text(), tip.inner_text())
+    s.check("the row is calm again", "bad" not in (tip.get_attribute("class") or ""))
+    small = pick.locator("img").evaluate("async e => { await e.decode(); const c = new OffscreenCanvas(96, 96).getContext('2d'); c.drawImage(e, 0, 0); return c.getImageData(0, 0, 96, 96).data.reduce(([a, b], v, i) => i % 4 ? [a, b] : [Math.min(a, v), Math.max(b, v)], [255, 0]) }")
+    s.check("its picture shows somebody", small[1] - small[0] > 100, small)
+    s.fits("kept")
+    s.shot("kept")
+
+    # A second one, from the other video, and the way back and forth.
+    page.set_input_files(".pane.ideal input[type=file]", videos / "lunge.webm")
+    keep.wait_for(state="visible", timeout=150000)
+    s.check("another video starts without a name", who.input_value() == "" and page.inner_text(".total h2").replace("\n", "") == "お手本との一致度")
+    keep.click()
+    page.wait_for_function("() => document.querySelectorAll('.model').length === 2")
+    who.fill("イチロー選手")
+    pick.first.click(delay=150)
+    page.wait_for_function("() => document.querySelector('.who').value === '大谷選手'")
+    s.check("a name given later is kept as well, and the press that ended it counts", pick.all_inner_texts() == ["大谷選手", "イチロー選手"] and pick.first.get_attribute("aria-pressed") == "true", pick.all_inner_texts())
+    s.fits("two kept")
+    s.shot("two")
+
+    page.reload()
+    page.wait_for_selector(".model")
+    page.keyboard.press("4")
+    s.settle()
+    s.fits("after a reload")
+    s.shot("reloaded")
+    pick.first.click()
+    page.wait_for_function(done)
+    page.keyboard.press("4")
+    s.settle()
+    s.check("one press after a reload brings back the name, the contact set by hand and the numbers", (who.input_value(), auto.text_content(), page.inner_text(".metrics")) == ("大谷選手", moved, numbers), (who.input_value(), auto.text_content(), moved))
+    drawn = s.look("ideal")
+    s.check("and the pictures", same(drawn, before), (counts(before), counts(drawn)))
+    page.click("#tune")
+    page.click(".pane.ideal .retake")
+    page.wait_for_function("() => document.querySelector('dialog video').readyState >= 2")
+    s.check("the video itself came back too", page.locator("dialog video").evaluate("e => e.videoWidth > 0"))
+    page.click("dialog button:has-text('閉じる')")
+    page.click("#tune")
+    s.fits("back again")
+    s.shot("back")
+    s.shot("back_full", full=True)
+    page.click("[data-view=overlay]")
+    s.settle()
+    s.check("the overlay calls the ideal by its name", page.inner_text(".mix .ideal") == "大谷選手")
+    s.fits("overlay with a name")
+    s.shot("back_overlay")
+    pick.nth(1).click()
+    page.wait_for_function("() => document.querySelector('.mix .ideal').textContent === 'イチロー選手'")
+    s.check("the next one with one press, also in the overlay", pick.nth(1).get_attribute("aria-pressed") == "true")
+    page.locator(".mix input").fill("0.5")
+    page.click("#shelf button:has-text('内蔵のお手本')")
+    page.wait_for_function("() => document.querySelector('.mix .ideal').textContent === 'お手本'")
+    page.click("[data-view=side]")
+    pick.first.click()
+    page.wait_for_function(done)
+    report(s, "named_report")
+
+    # Removed only after a second word, and still on show, so that it can be kept again.
+    page.locator(".drop-it").first.click()
+    s.fits("remove dialog")
+    s.shot("remove")
+    page.click("dialog button:has-text('やめる')")
+    s.check("a change of mind keeps it", pick.count() == 2)
+    page.locator(".drop-it").first.click()
+    page.click("dialog button:has-text('削除する')")
+    page.wait_for_function("() => document.querySelectorAll('.model').length === 1")
+    s.check("removed, but still on show", pick.all_inner_texts() == ["イチロー選手"] and who.input_value() == "大谷選手" and keep.is_visible())
+
+    keep.click()
+    page.wait_for_function("() => document.querySelectorAll('.model').length === 2")
+    s.check("and can be kept again", pick.all_inner_texts() == ["イチロー選手", "大谷選手"])
+
+    # No storage at all.
+    page.evaluate("() => Object.defineProperty(window, 'indexedDB', { value: undefined })")
+    pick.first.click()
+    page.locator("#tip.bad").wait_for()
+    s.check("a browser that keeps nothing is explained, and the comparison stays", "保存を使えません" in tip.inner_text() and who.input_value() == "大谷選手" and len(s.titles()) > 0, tip.inner_text())
+    s.fits("no storage")
+
+
 def main():
     views, half = sys.argv[1].split(","), sys.argv[2]
     shots = pathlib.Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
-    assert set(views) <= set(VIEWS) and half in ("play", "files")
+    assert set(views) <= set(VIEWS) and half in ("play", "files", "models")
     failed = 0
     with tempfile.TemporaryDirectory() as folder:
         videos = pathlib.Path(folder)
-        if half == "files":
+        if half != "play":
             subprocess.run(["node", str(ROOT / "tools/make_videos.ts"), str(videos)], check=True)
         with site() as url, chrome() as browser:
             for view in views:
@@ -519,7 +689,7 @@ def main():
                 page, trouble = open_page(browser, url, view)
                 s = Test(page, view, shots)
                 try:
-                    play(s) if half == "play" else files(s, videos)
+                    play(s) if half == "play" else (files if half == "files" else models)(s, videos)
                 except Exception as e:
                     s.shot("stopped")
                     s.check("runs to the end", False, e)

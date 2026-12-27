@@ -28,8 +28,9 @@ export const hips = (f: Frame) => mean(f, LM.leftHip, LM.rightHip)
 export const mirror = (track: Track): Track => ({
   ...track,
   frames: track.frames.map(f => ({
-    t: f.t,
+    ...f,
     p: PARTNER.map(i => ({ ...f.p[i], x: track.width - f.p[i].x })),
     w: PARTNER.map(i => ({ ...f.w[i], x: -f.w[i].x })),
+    ...(f.held && { held: { ...f.held, from: { ...f.held.from, x: track.width - f.held.from.x }, tip: { ...f.held.tip, x: track.width - f.held.tip.x } } }),
   })),
 })

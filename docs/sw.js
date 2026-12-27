@@ -1,10 +1,10 @@
 const { scope } = registration
 const files = list => new Map(Object.entries(list).map(([path, sum]) => [new URL(path, scope).href, sum]))
-const page = files({"./":"VRXQc/NPF0pmuPMKPw0Ih9FoCcw2pdwn9Y2IY8KUAJk=","assets/index-Co3Zpcon.js":"OjRU9+CN+4xcxjh7FTjayfhU3Lqb4cQIRpy+ta27SWw=","assets/index-DC-wdmE1.css":"4VU7KssRr9SSGywxoAeP548EXZMmgnFd/ZsGCGMH9Jc=","assets/jp-400-BAWdSvVx.woff2":"z7EEP2/Cm4wbWRiAeD/NTzQez5vFnECBZ2hJ/yDTjgM=","assets/jp-700-DlhNT4-3.woff2":"Uv6RkWWWFzLquL3RkcJA0+XA9GuPifp41SDaEuFq+fw=","assets/num-600-4X42sQQ7.woff2":"3EDy4DgCY8bltUWY0YmZEhPzAZZSQI7CEX4+e3yoUfs=","assets/reader-Dp1Jte_x.js":"zYdHQYj3ogb9u+i2t39vbBwgIvo0hohdtVfPt7nRhPI=","assets/vision_bundle-DqY2jVGB.js":"oXUzHHJVin/nUpdPzyjne+zoPVHl5gIVWp7ZQ/qHN40=","favicon.svg":"ZrCRYe8DF9pZrP+CvTabnvmCn6uVOuWgPZRM2iiNIsc=","index.html":"VRXQc/NPF0pmuPMKPw0Ih9FoCcw2pdwn9Y2IY8KUAJk=","licenses.txt":"PP8tH7vBpqSW5fm2R729XNhbL5O9OdHUjO2UdVA3e6g="})
-const model = files({"mediapipe/pose_landmarker_lite.task":"WZKeHR7pUodzXd2DOxnPSsRtKbx6/du/Z1PEWWkNV0o=","mediapipe/vision_wasm_internal.js":"5/2YWOjo8iHZuW7dwR+OB38mPgt7vXnTy+iCsTQnT4w=","mediapipe/vision_wasm_internal.wasm":"alxkWEwqthx2O24gSvvbx84cr39SFhhzIryo35T2Rrw="})
+const page = files({"./":"/6TrUZHgQsVRWEeloJ5RFleUrmlh5qLtuqYrctVfRXc=","assets/index-BOEaaWXj.js":"NiNjpAuisMyJlt8JnkTHA6qPBPEa901DyRBMd2ZsoH8=","assets/index-CJrJoa4S.css":"MTtF7nu9LFOJTElvSW4CsuUak/XGtDK9TMg2hO5eZp0=","assets/jp-400-BIR51uU_.woff2":"SzMwe4HIOzGdNklowu2Qf2f4q1feXKxBtg5vYLeZTgc=","assets/jp-700-IkwpwW8C.woff2":"B7moXhO9o0Dr+ZebbkIOf6XFZO68l0nR3kNTJfNBsK8=","assets/num-600-DPuhhXEd.woff2":"Gbqjjy/i32BC6fuOE/g4bXkhnjiQqVCPSB4WqwP85bA=","assets/reader-C8tp8Pnl.js":"oEVo1y619bbCeLeMwY+pBSn36vG56m2rW1rt3KSPwwA=","assets/vision_bundle-DqY2jVGB.js":"oXUzHHJVin/nUpdPzyjne+zoPVHl5gIVWp7ZQ/qHN40=","favicon.svg":"ZrCRYe8DF9pZrP+CvTabnvmCn6uVOuWgPZRM2iiNIsc=","index.html":"/6TrUZHgQsVRWEeloJ5RFleUrmlh5qLtuqYrctVfRXc=","licenses.txt":"a2Rg+9QZ2/CepgyULc/Je8VINnlNb+33rozMslRatLE="})
+const model = files({"mediapipe/pose_landmarker_full.task":"Tqpet6mDZSIQh2k/zChjNM8IWOLrbhW1BqpKfs3OxK0=","mediapipe/vision_wasm_internal.js":"5/2YWOjo8iHZuW7dwR+OB38mPgt7vXnTy+iCsTQnT4w=","mediapipe/vision_wasm_internal.wasm":"alxkWEwqthx2O24gSvvbx84cr39SFhhzIryo35T2Rrw="})
 // Other sites may share this address and its caches, so the names end with the folder.
-const PAGE = 'page GCpNLLQPaOx1wRy+qZPLSUdpLR/Z1wP2+O/54o4mnaI= ' + scope
-const MODEL = 'model nNSqbsh6ZfZQTmI5mY96WqZ/IaXKc8WK4nne3KeY4zw= ' + scope
+const PAGE = 'page USIcZLOYQ9pfKvTJHfdZTPZflcgO3Ti6hBqr50hG5I4= ' + scope
+const MODEL = 'model ZG4qzcUUDJEmXanSKBUL4Ve+pj9rEDKgUllREKb/g9Q= ' + scope
 const coming = new Map()
 
 addEventListener('install', e => e.waitUntil(

@@ -58,9 +58,26 @@ test('frames with the two sides swapped are put right', () => {
 
 test('a jump of one landmark or to another person leaves no trace', () => {
   assert.ok(off(broken(k => k === 45, f => { f.p![15].x += 200; f.p![27].y -= 150 })) < 1)
+  assert.ok(off(broken(k => k === 45 || k === 47, f => { f.p![27].y -= 150 })) < 3)
   assert.ok(off(broken(k => k >= 20 && k < 23, f => { for (const q of f.p!) q.x += 260 })) < 2)
   // Aside or upside down, with the frames beside it lost.
   for (const move of [(q: XY) => (q.x += 130), (q: XY) => (q.y = 960 - q.y)]) assert.ok(off(broken(k => k > 39 && k < 43, f => (f.t === swing.frames[41].t ? f.p!.forEach(move) : empty(f)))) < 2)
+})
+
+test('hands that are really that fast are left alone, and one that is hidden follows its partner', () => {
+  // To and fro, so that no frame lies between its neighbours.
+  const dash = [0, 200, 60, 260, 100], move = (f: RawFrame, way: number) => { for (const i of [15, 17, 19, 21]) f.p![i].x += way }
+  const track = clean(broken(k => k >= 40 && k < 45, f => move(f, dash[swing.frames.findIndex(o => o.t === f.t) - 40])))!
+  assert.ok(track.frames[41].p[15].x - good.frames[41].p[15].x > 100, 'the movement was thrown away')
+
+  const lost = broken(k => k >= 40 && k < 50, f => { move(f, 150); for (const i of [15, 17, 19, 21]) f.p![i].v = 0.05 }), apart = (t: typeof good, k: number) => Math.hypot(t.frames[k].p[15].x - t.frames[k].p[16].x, t.frames[k].p[15].y - t.frames[k].p[16].y)
+  assert.ok(apart(clean(lost)!, 45) > 100 && apart(clean(lost, true)!, 45) < 25)
+  const [own, near] = [clean(lost)!, clean(lost, true)!].map(({ frames }) => frames[45])
+  assert.ok(near.p[13].x < own.p[13].x - 40, 'its elbow follows')
+  const far = structuredClone(swing) as RawTrack
+  for (const f of far.frames) for (const i of [15, 17, 19, 21]) { f.p![i].v = 0.05; f.w![i].z += 0.3 }
+  assert.ok(clean(far, true)!.frames[45].w[15].z < clean(far)!.frames[45].w[15].z - 0.2, 'in depth as well')
+  assert.deepEqual(clean(swing, true), good, 'hands that are both seen stay where they are')
 })
 
 test('smoothing does not delay, shorten or bend', () => {

@@ -12,8 +12,11 @@ export interface Pt3 { x: number; y: number; z: number }
 export interface RawFrame { t: number; p: Pt[] | null; w: Pt3[] | null }
 export interface RawTrack { width: number; height: number; frames: RawFrame[] }
 
-/** The same after core/signal.ts: no gaps, jitter smoothed, left and right never swapped. */
-export interface Frame { t: number; p: Pt[]; w: Pt3[] }
+/** The long thing in both hands, from the hands to its far end, in picture pixels. Not sure means that it can hardly be seen there and this is an estimate. */
+export interface Held { from: { x: number; y: number }; tip: { x: number; y: number }; sure: boolean }
+
+/** The same after core/signal.ts: no gaps, jitter smoothed, left and right never swapped. held is missing where nothing was found in the hands. */
+export interface Frame { t: number; p: Pt[]; w: Pt3[]; held?: Held }
 
 /** Frames in time order. t is in seconds of real movement: slow motion is already divided out. */
 export interface Track { width: number; height: number; frames: Frame[] }
@@ -106,6 +109,16 @@ export interface Demo {
   self(): Clip
 }
 
+/** What both hands hold, and how it moves. */
+export interface Tool {
+  /** What the path of its far end is called. */
+  label: string
+  /** How long it looks at most from the hands to its far end, in standing heights. */
+  length: number
+  /** Seconds from the anchor and the degrees it has usually turned by then: 0 is upright, 90 points away from the target, 180 down, 270 at the target. */
+  turn: [number, number][]
+}
+
 /** A sport is a folder under sports/ that exports one of these. */
 export interface Sport {
   label: string
@@ -124,12 +137,15 @@ export interface Sport {
   /** The point whose path is traced, for batting the grip. */
   trace(frame: Frame): { x: number; y: number }
   traceLabel: string
+  tool: Tool
   demos: Demo[]
 }
 
 /** One half of the comparison, ready to draw: already mirrored when flip is on. */
 export interface Side {
   role: 'ideal' | 'self'
+  /** What people call this side: the athlete's name, where one was given. */
+  name: string
   clip: Clip
   flip: boolean
   track: Track

@@ -90,8 +90,8 @@ export function measure(track: Track, swing: Swing, scale: number, metres: numbe
 
 /** Which advice a difference calls for, and how large it is when anyone can see it. The less one camera can tell, the larger. */
 type Fault = [cause: string, clear: number]
-/** What a value shows, the phase where it shows best, the usual ends of its scale, and the fault when the athlete has more or less of it than the ideal. A `still` one should not move: forward counts what the ideal does not do either way, backward what it does not do backward. One marked `behind` is read badly from behind the batter. */
-interface Value { key: string; label: string; unit: string; digits: number; phase: string; range: [number, number]; behind?: true; still?: true; more?: Fault; less?: Fault }
+/** What a value shows, the phase where it shows best, the usual ends of its scale, and the fault when the athlete has more or less of it than the ideal. A `still` one should not move: forward counts what the ideal does not do either way, backward what it does not do backward. `behind` is by how much more it has to differ when somebody was filmed from behind the batter. */
+interface Value { key: string; label: string; unit: string; digits: number; phase: string; range: [number, number]; behind?: number; still?: true; more?: Fault; less?: Fault }
 interface Kind { id: string; label: string; depth: boolean; values: Value[] }
 
 const KINDS: Kind[] = [
@@ -101,20 +101,20 @@ const KINDS: Kind[] = [
   ] },
   { id: 'top', label: 'トップの割れ', depth: true, values: [
     { key: 'separation', label: '着地時の腰と胸の回転の差', unit: '°', digits: 0, phase: 'stride', range: [-10, 50], less: ['top.separation', 46] },
-    { key: 'topDepth', label: 'トップの深さ', unit: '%', digits: 1, phase: 'load', range: [0, 30], behind: true, less: ['top.depth', 11] },
+    { key: 'topDepth', label: 'トップの深さ', unit: '%', digits: 1, phase: 'load', range: [0, 30], behind: 2, less: ['top.depth', 11] },
   ] },
   { id: 'wall', label: '前脚の壁', depth: false, values: [
     { key: 'knee', label: '打つ瞬間の前ひざの角度', unit: '°', digits: 0, phase: 'contact', range: [120, 180], less: ['wall.knee', 20] },
     { key: 'drift', label: '着地後の腰の流れ', unit: '%', digits: 1, phase: 'contact', range: [-5, 20], still: true, more: ['wall.drift', 6], less: ['wall.back', 8] },
   ] },
   { id: 'grip', label: 'グリップ軌道', depth: true, values: [
-    { key: 'detour', label: 'トップから打つまでの遠回り', unit: '%', digits: 0, phase: 'contact', range: [0, 50], behind: true, more: ['grip.detour', 12] },
-    { key: 'away', label: '体から手元までの最大距離', unit: '%', digits: 1, phase: 'contact', range: [0, 50], behind: true, more: ['grip.away', 18] },
+    { key: 'away', label: '体から手元までの最大距離', unit: '%', digits: 1, phase: 'contact', range: [0, 50], behind: 2, more: ['grip.away', 18] },
+    { key: 'detour', label: 'トップから打つまでの遠回り', unit: '%', digits: 0, phase: 'contact', range: [0, 50], behind: Infinity, more: ['grip.detour', 12] },
   ] },
   { id: 'open', label: '体の開き', depth: true, values: [
     { key: 'chest', label: '構えから着地までの胸の開き', unit: '°', digits: 0, phase: 'stride', range: [-20, 50], more: ['open.chest', 32] },
     { key: 'order', label: '腰が胸より先に回る時間', unit: '秒', digits: 2, phase: 'stride', range: [-0.1, 0.1], less: ['open.order', 0.09] },
-    { key: 'turned', label: '振り終わりまでの胸の回転', unit: '°', digits: 0, phase: 'follow', range: [0, 120], behind: true, less: ['open.turn', 110] },
+    { key: 'turned', label: '振り終わりまでの胸の回転', unit: '°', digits: 0, phase: 'follow', range: [0, 120], behind: 2, less: ['open.turn', 110] },
   ] },
   { id: 'tempo', label: 'テンポと軸', depth: false, values: [
     { key: 'time', label: 'トップから打つまで', unit: '秒', digits: 2, phase: 'load', range: [0, 0.4], more: ['tempo.slow', 0.12] },
@@ -123,13 +123,13 @@ const KINDS: Kind[] = [
 ]
 
 export function compare(ideal: Analysis, self: Analysis): Metric[] {
-  // From behind, the body hides the hands, and the chest is hard to read: only a difference twice as large counts.
+  // From behind, the body hides the hands, and the chest is hard to read: a larger difference is needed, and the way of the hands cannot be told at all.
   const hidden = !fromChest(ideal.facing) || !fromChest(self.facing)
   return KINDS.map(({ id, label, depth, values }) => {
     const found = values.map(({ key, label, unit, digits, phase, range, behind, still, more, less }) => {
       const reading = { label, unit, digits, ideal: ideal.values[key], self: self.values[key] }
       const { ideal: a, self: b } = reading
-      const over = !still ? (b - a) / (behind && hidden ? 2 : 1) : b < 0 ? Math.min(0, b - Math.min(0, a)) : Math.max(0, b - Math.abs(a))
+      const over = !still ? (b - a) / ((hidden && behind) || 1) : b < 0 ? Math.min(0, b - Math.min(0, a)) : Math.max(0, b - Math.abs(a))
       const [cause, clear] = (over > 0 ? more : less) ?? ['', Infinity]
       // Top and contact are each known to one frame only.
       const size = Math.max(0, Math.abs(over) - (key === 'time' ? ideal.step + self.step : 0)) / clear

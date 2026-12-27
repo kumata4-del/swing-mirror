@@ -14,6 +14,7 @@ class Node {
   clientWidth = 0
   text: unknown
   style = {}
+  classList = { toggle() {} }
   append(...children: unknown[]) { this.text = children[0] }
   replaceChildren() {}
   observe() {}
@@ -32,13 +33,13 @@ const press = (id: string) => ($(id).onclick as () => void)()
 
 const when = { ideal: '', self: '' }
 const none = () => {}
-const panes = createPanes(new Node() as unknown as HTMLElement, batting, { onFiles: none, onFlip: none, onAnchor: none, onRetake: none, onCancel: none })
+const panes = createPanes(new Node() as unknown as HTMLElement, batting, { onFiles: none, onName: none, onFlip: none, onAnchor: none, onRetake: none, onCancel: none })
 const player = createPlayer(batting, panes.canvases, {} as OverlayOptions, (role, text, free) => {
   when[role] = text
   panes.frame(role, text, free)
 })
 
-const side = (role: Side['role'], track: Track): Side => ({ role, track, flip: false, clip: {} as Clip, analysis: batting.analyze(track) })
+const side = (role: Side['role'], track: Track): Side => ({ role, name: role, track, flip: false, clip: {} as Clip, analysis: batting.analyze(track) })
 /** Both pictures as frames from contact, the way "このコマをインパクトに" counts them. */
 function open(ideal: Track, self: Track) {
   const sides = { ideal: side('ideal', ideal), self: side('self', self) }

@@ -1,9 +1,9 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
-import { COLOR } from '../theme.ts'
+import { COLOR, FONT } from '../theme.ts'
 import type { Ctx, Side, Sport } from '../types.ts'
 
 export interface Box { x: number; y: number; w: number; h: number }
-export interface Layers { picture: boolean; bones: boolean; trace: boolean; headLine: boolean }
+export interface Layers { picture: boolean; bones: boolean; tool: boolean; trace: boolean; headLine: boolean }
 
 /** One athlete at frame i, k canvas pixels to one of the track. from(n) is the point of frame n that is held at x, y. */
 export interface Shot { side: Side; i: number; k: number; x: number; y: number; from(n: number): XY }
@@ -141,38 +141,81 @@ export function headRing(ctx: Ctx, s: Shot) {
   stroke(ctx, weight(s), COLOR[s.side.role])
 }
 
-/** The path of the traced point from the second phase to the last. What lies ahead is faint, and wide gaps between the dots mean speed. */
-export function trace(ctx: Ctx, s: Shot, sport: Sport) {
+/** A path from the second phase to the last; at(n, u) runs from frame n at 0 to the next at 1. What lies ahead is faint, wide gaps between the dots mean speed, and what is not sure is dashed. */
+function path(ctx: Ctx, s: Shot, sport: Sport, at: (n: number, u: number) => XY, width: number, sure = (_: number) => true) {
   const { frames } = s.side.track, { phases } = s.side.analysis
   const first = phases[sport.phases[1].id], last = phases[sport.phases[sport.phases.length - 1].id], zero = frames[phases[sport.anchor]].t
-  const color = COLOR[s.side.role], width = weight(s), alpha = ctx.globalAlpha
-  const spots = frames.map((f, n) => place(s, sport.trace(f), n))
-  /** A smooth curve through the frames; u runs from 0 at frame n to 1 at the next. */
+  const color = COLOR[s.side.role], alpha = ctx.globalAlpha, seen = (n: number) => sure(n) && sure(n + 1)
+  const now = Math.min(last, Math.max(first, s.i))
+  const run = (from: number, to: number) => {
+    const beats: XY[] = []
+    // Counted on from frame to frame, because rounding would lose a beat that falls exactly on a frame.
+    let beat = Math.ceil((frames[from].t - zero) / BEAT - 1e-6)
+    for (let n = from; n < to;) {
+      const plain = seen(n), points: XY[] = []
+      for (; n < to && seen(n) === plain; n++) {
+        const start = frames[n].t, end = frames[n + 1].t
+        for (let u = 0; u < 1; u += 0.1) points.push(at(n, u))
+        for (; zero + beat * BEAT < end - 1e-6; beat++) if (plain) beats.push(at(n, (zero + beat * BEAT - start) / (end - start)))
+      }
+      points.push(at(n - 1, 1))
+      // From the end that stands still, or the dashes ahead would run with every frame.
+      line(ctx, from === now ? points.reverse() : points)
+      ctx.setLineDash(plain ? [] : [width, 3.5 * width])
+      stroke(ctx, width, color)
+      ctx.setLineDash([])
+    }
+    dots(ctx, beats, 1.6 * width, color)
+  }
+  ctx.globalAlpha = alpha * 0.45
+  run(now, last)
+  ctx.globalAlpha = alpha
+  run(first, now)
+}
+
+/** The path of the traced point, thinner beside the one of what the hands hold. */
+export function trace(ctx: Ctx, s: Shot, sport: Sport, layers: Layers) {
+  const { frames } = s.side.track, width = weight(s), thin = layers.tool && frames[s.i].held, spots = frames.map((f, n) => place(s, sport.trace(f), n))
+  /** A smooth curve through the frames. */
   const at = (n: number, u: number): XY => {
     const [a, b, c, d] = [spots[Math.max(0, n - 1)], spots[n], spots[n + 1], spots[Math.min(spots.length - 1, n + 2)]]
     const on = (k: 'x' | 'y') => b[k] + (u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k])))) / 2
     return { x: on('x'), y: on('y') }
   }
-  const run = (from: number, to: number) => {
-    if (from === to) return
-    const path: XY[] = [], beats: XY[] = []
-    // Counted on from frame to frame, because rounding would lose a beat that falls exactly on a frame.
-    let beat = Math.ceil((frames[from].t - zero) / BEAT - 1e-6)
-    for (let n = from; n < to; n++) {
-      const start = frames[n].t, end = frames[n + 1].t
-      for (let u = 0; u < 1; u += 0.2) path.push(at(n, u))
-      for (; zero + beat * BEAT < end - 1e-6; beat++) beats.push(at(n, (zero + beat * BEAT - start) / (end - start)))
-    }
-    line(ctx, [...path, spots[to]])
-    stroke(ctx, width * 0.6, color)
-    dots(ctx, beats, width, color)
+  path(ctx, s, sport, at, width * (thin ? 0.3 : 0.6))
+  dots(ctx, [spots[s.i]], width * (thin ? 0.8 : 1.2), COLOR.text)
+}
+
+/** What the hands hold in this frame, in that colour, and the path of its far end. */
+export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
+  const { frames } = s.side.track, { held } = frames[s.i], width = weight(s)
+  if (!held) return
+  const ends = frames.map((f, n) => {
+    const from = place(s, f.held!.from, n), tip = place(s, f.held!.tip, n)
+    return { from, turn: Math.atan2(tip.y - from.y, tip.x - from.x), length: Math.hypot(tip.x - from.x, tip.y - from.y) }
+  })
+  /** Between two frames it turns around the hands, the shorter way. */
+  const at = (n: number, u: number): XY => {
+    const [a, b] = [ends[n], ends[n + 1]], turn = a.turn + u * Math.atan2(Math.sin(b.turn - a.turn), Math.cos(b.turn - a.turn)), length = a.length + u * (b.length - a.length)
+    return { x: a.from.x + u * (b.from.x - a.from.x) + length * Math.cos(turn), y: a.from.y + u * (b.from.y - a.from.y) + length * Math.sin(turn) }
   }
-  const now = Math.min(last, Math.max(first, s.i))
-  ctx.globalAlpha = alpha * 0.45
-  run(now, last)
-  ctx.globalAlpha = alpha
-  run(first, now)
-  dots(ctx, [spots[s.i]], width * 1.2, COLOR.text)
+  path(ctx, s, sport, at, width * 0.6, n => frames[n].held!.sure)
+  const [from, tip] = [held.from, held.tip].map(p => place(s, p))
+  line(ctx, [from, tip])
+  ctx.setLineDash(held.sure ? [] : [width, 3 * width])
+  stroke(ctx, width * 0.9, color)
+  ctx.setLineDash([])
+  dots(ctx, [tip], width * 1.3, COLOR.text)
+  if (held.sure) return
+  ctx.font = `700 12px ${FONT}`
+  // Back over the tool, where there is always room: above the ideal's and below the athlete's.
+  ctx.textAlign = tip.x < from.x ? 'left' : 'right'
+  ctx.lineWidth = 4
+  ctx.strokeStyle = EDGE
+  const y = tip.y + (s.side.role === 'ideal' ? -1.3 * width - 5 : 1.3 * width + 14)
+  ctx.strokeText('推定', tip.x, y)
+  ctx.fillStyle = COLOR.text
+  ctx.fillText('推定', tip.x, y)
 }
 
 /** A level and an upright line through a point, on whole pixels to stay sharp. */

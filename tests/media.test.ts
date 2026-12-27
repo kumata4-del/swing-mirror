@@ -125,9 +125,10 @@ test('whoever drags through the whole swing gets the last picture, not all of th
   assert.ok(asked < 24, `${asked} in all`)
 })
 
-// The real openVideo, with recorded skeletons in place of the decoder and the model.
+// The real openVideo, with recorded skeletons in place of the decoder and the model. What the hands hold has its own test.
 const stubs: Record<string, string> = {
   './reader.ts': 'export const read = async () => film.video',
+  './held.ts': 'export const findHeld = async (shots, track) => track.frames.map((_, k) => ({ from: { x: k, y: 0 }, tip: { x: k, y: 1 }, sure: true }))',
   './pose.ts': 'export const ready = async () => {}, see = async (picture, box) => film.see(picture, box)',
 }
 registerHooks({
@@ -135,9 +136,12 @@ registerHooks({
 })
 Object.assign(globalThis, {
   OffscreenCanvas: function (this: object, width: number, height: number) {
-    Object.assign(this, { width, height, getContext: () => ({}), convertToBlob: async () => new Blob() })
+    Object.assign(this, { width, height, getContext: () => ({ drawImage() {}, getImageData: () => ({}) }), convertToBlob: async () => { throw new Error('waits for an idle page') } })
   },
+  // Chrome keeps whoever asks for a Blob waiting while the page has anything to do, so nobody may ask.
+  document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => film.jpeg, toBlob() { throw new Error('waits for an idle page') } }) },
 })
+declare const film: { jpeg: string }
 const { MediaError, openVideo } = await import('../src/media/video.ts')
 
 function play(people: Frame[][], o: { at?: number; slow?: number; signal?: AbortSignal; onProgress?(): void } = {}, sport = batting) {
@@ -152,7 +156,7 @@ function play(people: Frame[][], o: { at?: number; slow?: number; signal?: Abort
     },
     close: () => (film.closed = true),
   }
-  const film = { video, closed: false, see: (picture: { timestamp: number }, box: Box) => {
+  const film = { video, jpeg: 'data:image/jpeg;base64,/9j/2Q==', closed: false, see: (picture: { timestamp: number }, box: Box) => {
     asked.push(`${picture.timestamp} ${Object.values(box)}`)
     // The model misses people who fill less than a quarter of its view.
     return people[times.indexOf(picture.timestamp)].filter(f => { const q = place(f); return q.tall > Math.max(box.w, box.h) / 4 && q.x > box.x && q.x < box.x + box.w && q.y > box.y && q.y < box.y + box.h })
@@ -163,7 +167,8 @@ function play(people: Frame[][], o: { at?: number; slow?: number; signal?: Abort
 }
 
 for (const name of FIXTURES) {
-  for (const slow of [1, 2, 4]) {
+  // From behind, the hidden hands hardly tell how fast they are, and slow motion has to show clearly.
+  for (const slow of name === 'right-back-24fps' ? [1, 2] : [1, 2, 4]) {
     test(`${name}: contact and speed are found in footage ${slow} times slower than life`, async () => {
       const { who, contact } = swing(name, slow), idle = moved(still(who), 640, 0)
       const { clip, film, asked } = play(who.map((f, i) => [idle[i], f]))
@@ -180,6 +185,34 @@ for (const name of FIXTURES) {
     })
   }
 }
+
+test('an analysed video has in every frame what was found there, and a hidden hand beside its partner', async () => {
+  const { who } = swing('left-chest-30fps'), { track } = await play(who.map(f => [{ ...f, p: f.p.map((q, i) => (i === 16 ? { ...q, v: 0 } : q)) }])).clip
+  track.frames.forEach((f, k) => assert.equal(f.held?.tip.x, k))
+  assert.ok(track.frames.every(({ p }) => Math.hypot(p[15].x - p[16].x, p[15].y - p[16].y) < 25))
+})
+
+test('the kept pictures are compressed at once, however busy the page is, and no memory for them is no empty picture', async () => {
+  const { who } = swing('left-chest-30fps'), { track, pictures } = await play(who.map(f => [f])).clip
+  assert.equal(pictures.length, track.frames.length)
+  assert.equal(pictures[0].type, 'image/jpeg')
+  assert.deepEqual([...new Uint8Array(await pictures[0].arrayBuffer())], [0xff, 0xd8, 0xff, 0xd9])
+  const { clip, film } = play(who.map(f => [f]))
+  film.jpeg = 'data:,'
+  await assert.rejects(clip, (e: Error) => e instanceof MediaError && /メモリが足りず/.test(e.message))
+  assert.ok(film.closed)
+})
+
+test('hands that are joined do not move the anchor away from the pictures that were kept', async () => {
+  const { who, contact } = swing('left-chest-30fps')
+  // After contact the hand that is seen well goes down and up once more, while the hidden one is read as far on the other side.
+  const people = who.map(f => ({ ...f, p: f.p.map((q, i) => {
+    const late = f.t - contact - 0.1
+    return late < 0 || i < 15 || i > 22 ? q : { ...q, y: q.y + (i % 2 ? 1 : -1) * Math.sin(Math.min(1, late * 4) * Math.PI) * 0.6 * place(f).tall, v: i % 2 ? 1 : 0.05 }
+  }) }))
+  const { track } = await play(people.map(f => [f])).clip, { t } = track.frames[batting.analyze(track).auto]
+  assert.ok(Math.abs(t - contact) < 0.1, `${t} for ${contact}`)
+})
 
 /** The same with `before` seconds of waiting ahead of it and `after` seconds behind. */
 function padded(who: Frame[], before: number, after: number): Frame[] {

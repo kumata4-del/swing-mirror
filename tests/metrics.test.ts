@@ -163,10 +163,20 @@ test('falling back is a fault whatever the ideal does, unless it falls back as w
 
 test('if either was filmed from behind, the hands and the turn of the chest have to differ twice as much', () => {
   const behind = (a: Analysis): Analysis => ({ ...a, facing: { lead: 'right', dir: 1 } })
-  for (const [id, key, more] of [['top', 'topDepth', -10], ['grip', 'detour', 20], ['grip', 'away', 20], ['open', 'turned', -60]] as const) {
+  for (const [id, key, more] of [['top', 'topDepth', -10], ['grip', 'away', 20], ['open', 'turned', -60]] as const) {
     const a = having(key, ideal.values[key] + more), { gap } = by(ideal, a)[id]
     for (const [x, y] of [[ideal, behind(a)], [behind(ideal), a]]) assert.ok(gap > 0.5 && Math.abs(by(x, y)[id].gap - gap / 2) < 1e-9, key)
   }
+})
+
+test('from behind the app says nothing about a detour of hands nobody can see', () => {
+  const behind = analyze(clean(fixture('right-back-24fps', '-full').raw, true)!), read = analyze(demos[0].ideal(true).track), metrics = compare(read, behind)
+  assert.ok(metrics.find(m => m.id === 'grip')!.gap < 0.35 && !advise(metrics).some(c => c.metric === 'grip'))
+})
+
+test('the ideal turns as the full model reads it', () => {
+  const { separation, chest, turned } = analyze(demos[0].ideal(true).track).values
+  assert.deepEqual([separation, chest, turned].map(Math.round), [17, 4, 96])
 })
 
 test('every built-in example shows its own faults first, and none has a note', () => {
@@ -183,13 +193,22 @@ test('every built-in example shows its own faults first, and none has a note', (
 
 test('the notes say what limits the footage', () => {
   const says = (track: Track, ...starts: string[]) => assert.deepEqual(analyze(track).notes.map(n => starts.find(s => n.includes(s)) ?? n), starts)
-  says(real[0], '1秒60コマ以上')
-  says(real[1], '背中側から', '1秒60コマ以上')
+  const seen = (track: Track, held = good.frames[0].held as Frame['held'] | null): Track => ({ ...track, frames: track.frames.map(f => ({ ...f, held: held ?? undefined })) })
+  says(seen(real[0]), '1秒60コマ以上')
+  says(seen(real[1]), '背中側から', '1秒60コマ以上')
+  says(seen(real[1], null), 'バットを背景と見分けられなかった', '背中側から')
+  for (const track of [real[1], mirror(real[1])]) says(track, '以前の読み方で', '背中側から')
   says({ ...good, frames: good.frames.slice(48) }, 'スイングの始まり')
   says({ ...good, frames: good.frames.slice(0, 80) }, 'スイングの終わり')
   // Nobody hits a ball without turning, or squatting like a catcher.
   says(FAULTS.find(([cause]) => cause === 'open.turn')![2], '振る動き')
   says(changed(f => push(f, [25], 0.25)), '振る動き')
+  // From behind only the hands tell: here the chest stands still, and then they do as well.
+  const stiff = seen({ ...real[1], frames: real[1].frames.map(f => ({ ...f, w: f.w.map((q, i) => (i === 11 || i === 12 ? real[1].frames[0].w[i] : q)) })) })
+  assert.ok(analyze(stiff).values.turned < 5)
+  says(stiff, '背中側から', '1秒60コマ以上')
+  const near = (f: Frame) => (f.p[23].x + f.p[24].x) / 2
+  says({ ...stiff, frames: stiff.frames.map(f => ({ ...f, p: f.p.map((q, i) => (i > 14 && i < 23 ? { ...q, x: near(f) + 0.3 * (q.x - near(f)) } : q)) })) }, '振る動き', '背中側から')
   // The camera moved a third of a right angle around the batter.
   says(changed(f => { const c = Math.cos(40 / DEG), s = Math.sin(40 / DEG); f.w.forEach((w, i) => { const { x, z } = w; w.x = x * c - z * s; w.z = x * s + z * c; f.p[i].x = 320 + (w.x * S) / METRES }) }), '真横から')
 })

@@ -1,12 +1,12 @@
+import type { Sport } from '../types.ts'
 import type { Layers, OverlayOptions } from '../view/overlay.ts'
 import { el } from './dom.ts'
 
-const LAYERS: [keyof Layers, string][] = [['picture', '映像'], ['bones', '骨格'], ['trace', ''], ['headLine', '頭の基準線']]
-
-export function layerControls(options: OverlayOptions, traceLabel: string, onChange: () => void): HTMLElement[] {
-  return LAYERS.map(([key, label]) => {
+export function layerControls(options: OverlayOptions, sport: Sport, onChange: () => void): HTMLElement[] {
+  const layers: [keyof Layers, string][] = [['picture', '映像'], ['bones', '骨格'], ['tool', sport.tool.label], ['trace', sport.traceLabel], ['headLine', '頭の基準線']]
+  return layers.map(([key, label]) => {
     const box = el('input', { type: 'checkbox', checked: options.layers[key], onchange: () => { options.layers[key] = box.checked; onChange() } })
-    return el('label', {}, box, label || traceLabel)
+    return el('label', {}, box, label)
   })
 }
 

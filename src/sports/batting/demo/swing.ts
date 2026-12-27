@@ -292,12 +292,12 @@ export function landmarks(p: Pose, size: number): V[] {
 
 
 /**
- * Seconds from contact, then the turn of the chest and of the hips that pose_landmarker_lite reads from this very ideal: smaller and later than it is,
+ * Seconds from contact, then the turn of the chest and of the hips that pose_landmarker_full reads from this very ideal: smaller and later than it is,
  * as with real players. An athlete's own video goes through the same model, so it is compared with these turns and not with the exact ones.
  */
 const READ = curve([
-  [-0.9, -8, 0], [-0.7, -9, 0], [-0.5, -8, 2], [-0.4, -9, 3.5], [-0.35, -9.5, 4], [-0.3, -9, 4], [-0.25, -8, 4], [-0.2, -6, 5], [-0.15, -3, 8], [-0.1, 5, 14],
-  [-0.05, 22, 23], [0, 41, 32], [0.05, 55, 40], [0.1, 64, 47.5], [0.15, 72, 54], [0.2, 77.5, 58], [0.3, 83, 61], [0.5, 85, 62],
+  [-0.9, -8, 2.5], [-0.7, -7, 2.5], [-0.5, -7.5, 3], [-0.4, -6, 6.5], [-0.35, -5, 9.5], [-0.3, -4.5, 11.5], [-0.25, -4.5, 12.5], [-0.2, -2.5, 14.5], [-0.15, 1, 18], [-0.1, 9.5, 23.5],
+  [-0.05, 24.5, 31], [0, 42.5, 38], [0.05, 66, 49], [0.1, 78, 57.5], [0.15, 85.5, 62], [0.2, 90.5, 66], [0.3, 103.5, 71.5], [0.5, 115.5, 78],
 ])
 
 /** The movement from `from` to `to` seconds around contact, exact or as the pose model would read it from a video. */
@@ -313,7 +313,7 @@ export function sample(style: Style, fps: number, from: number, to: number, read
       Object.assign(a, { x: x + c, z: z + s })
       Object.assign(b, { x: x - c, z: z - s })
     })
-    return { t: i / fps, p: marks.map((m): Pt => ({ ...project(shot, m), v: 0.95 })), w }
+    return { t: i / fps, p: marks.map((m): Pt => ({ ...project(shot, m), v: 0.95 })), w, held: { from: project(shot, mix(p.hand[0], p.hand[1], 0.5)), tip: project(shot, p.tip), sure: true } }
   })
   return { width: WIDTH, height: HEIGHT, frames }
 }

@@ -1,7 +1,7 @@
 SwingMirror で使っているソフトウェアと書体
 
 ==============================================================================
-MediaPipe Tasks Vision 0.10.35 / Pose Landmarker (lite)
+MediaPipe Tasks Vision 0.10.35 / Pose Landmarker (full)
 https://github.com/google-ai-edge/mediapipe  Copyright The MediaPipe Authors. Apache License 2.0
 ==============================================================================
 

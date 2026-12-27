@@ -55,7 +55,7 @@ function side(role: Side['role'], { size, x, y, pan = 0, lunge = 0, flip = false
     facing: flip ? { lead: 'right', dir: -1 } : { lead: 'left', dir: 1 }, phases, auto: phases.hit, step: 1 / 60, notes: [], values: {}, curve: [],
     body: { scale: size, origin: flip ? origin.map(o => ({ x: raw.width - o.x, y: o.y })) : origin },
   } as Side['analysis']
-  return { role, clip, flip, track, analysis, at }
+  return { role, name: role === 'ideal' ? 'お手本' : '自分', clip, flip, track, analysis, at }
 }
 
 interface Written { text: string; x: number; y: number; w: number; h: number }
@@ -83,7 +83,7 @@ function notebook(ctx: SKRSContext2D) {
 
 const apart = (a: Written, b: Written) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
 const near = (a: number, b: number, slack = 0.01) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`)
-const layers = { picture: true, bones: true, trace: true, headLine: true }
+const layers = { picture: true, bones: true, tool: true, trace: true, headLine: true }
 const plain: OverlayOptions = { layers, mix: 0.5, dx: 0, dy: 0, zoom: 1 }
 const SIZES = [[390, 290], [300, 300], [480, 560], [960, 560]]
 
@@ -97,8 +97,8 @@ test('very different clips stand equally tall on the same ground point of a pane
     }))
     for (const s of spots) {
       near(s.x, spots[0].x)
-      near(s.y, h * 0.88)
-      near(s.tall, Math.min(0.62 * h, w / 1.55))
+      near(s.y, h * 0.92)
+      near(s.tall, Math.min(0.57 * h, w / 1.55))
     }
     assert.ok(spots[0].x < w / 2 && spots[0].x > w * 0.35)
   }
@@ -120,7 +120,7 @@ test('a flipped side is the mirror image', () => {
 test('a moment the clip does not cover is dimmed, and the head line stays where the first phase had it', () => {
   const ctx = createCanvas(390, 290).getContext('2d'), s = side('self', { size: 500, x: 400, y: 1000, lunge: 0.3 })
   const paint = (i: number, covered: boolean, over: Partial<typeof layers>) => {
-    drawPanel(ctx as unknown as Ctx, { x: 0, y: 0, w: 390, h: 290 }, s, i, { picture: false, bones: false, trace: false, headLine: false, ...over }, sport, covered)
+    drawPanel(ctx as unknown as Ctx, { x: 0, y: 0, w: 390, h: 290 }, s, i, { picture: false, bones: false, tool: false, trace: false, headLine: false, ...over }, sport, covered)
     return ctx.getImageData(0, 0, 390, 290).data
   }
   const bright = (covered: boolean) => paint(5, covered, { picture: true }).reduce((sum, v) => sum + v, 0)
@@ -147,9 +147,82 @@ test('the trace has one dot for every thirtieth of a second, also when frames fa
   const s = side('self', { size: 500, x: 400, y: 1000 })
   for (let i = 0; i < 40; i++) {
     arcs.length = 0
-    drawPanel(spy, { x: 0, y: 0, w: 390, h: 290 }, s, i, { picture: false, bones: false, trace: true, headLine: false }, sport, true)
+    drawPanel(spy, { x: 0, y: 0, w: 390, h: 290 }, s, i, { picture: false, bones: false, tool: false, trace: true, headLine: false }, sport, true)
     // The last one marks the present.
     assert.equal(arcs.length - 1, phases.end - phases.back)
+  }
+})
+
+/** The same side with something half a standing height long in the hands, which points away from the shoulders. It was not seen in the frames from `from` to `to`. */
+function holding(s: ReturnType<typeof side>, from = 0, to = -1) {
+  const { scale } = s.analysis.body
+  s.track = { ...s.track, frames: s.track.frames.map((f, n) => {
+    const hands = sport.trace(f), neck = mean(f, LM.leftShoulder, LM.rightShoulder), k = (0.5 * scale) / Math.hypot(hands.x - neck.x, hands.y - neck.y)
+    return { ...f, held: { from: hands, tip: { x: hands.x + (hands.x - neck.x) * k, y: hands.y + (hands.y - neck.y) * k }, sure: n < from || n > to } }
+  }) }
+  return s
+}
+
+test('what the hands hold is drawn where it was seen, dashed and called an estimate where not, and left out where nothing was found', () => {
+  const only = { picture: false, bones: false, tool: true, trace: false, headLine: false }, body = { size: 500, x: 400, y: 1000 }
+  const paint = (s: ReturnType<typeof side>, i: number) => {
+    const ctx = createCanvas(480, 560).getContext('2d'), { ctx: spy, written } = notebook(ctx)
+    drawPanel(spy, { x: 0, y: 0, w: 480, h: 560 }, s, i, only, sport, true)
+    const d = ctx.getImageData(0, 0, 480, 560).data
+    let white = 0, orange = 0
+    for (let n = 0; n < d.length; n += 4) {
+      if (d[n] > 200 && d[n + 2] > 200) white++
+      if (d[n] > 200 && d[n + 2] < 60) orange++
+    }
+    return { white, orange, said: written.map(w => w.text).join() }
+  }
+  const none = paint(side('self', body), 26), seen = paint(holding(side('self', body)), 26), guessed = paint(holding(side('self', body), 14, 30), 26)
+  assert.deepEqual(none, { white: 0, orange: 0, said: '' })
+  assert.ok(seen.white > 300 && seen.orange > 800 && seen.said === '', JSON.stringify(seen))
+  assert.ok(guessed.orange < 0.7 * seen.orange && guessed.said === '推定', JSON.stringify(guessed))
+})
+
+test('the dashes ahead stand still, the traced path is thin only beside the other one, and every estimate can be read', () => {
+  const body = { size: 500, x: 400, y: 1000 }
+  const paint = (s: ReturnType<typeof side>, i: number, tool: boolean) => {
+    const ctx = createCanvas(480, 560).getContext('2d')
+    drawPanel(ctx as unknown as Ctx, { x: 0, y: 0, w: 480, h: 560 }, s, i, { picture: false, bones: false, tool, trace: !tool, headLine: false }, sport, true)
+    return Buffer.from(ctx.getImageData(0, 0, 480, 560).data.buffer)
+  }
+  assert.ok(paint(holding(side('self', body)), 26, false).equals(paint(side('self', body), 26, false)))
+  // Only the axis and the path around it change from one frame to the next.
+  const [a, b] = [20, 21].map(i => paint(holding(side('self', body), 0, 39), i, true)), changed = a.reduce((sum, v, n) => sum + Number(n % 4 === 0 && Math.abs(v - b[n]) > 40), 0)
+  const still = [20, 21].map(i => paint(holding(side('self', body)), i, true)), usual = still[0].reduce((sum, v, n) => sum + Number(n % 4 === 0 && Math.abs(v - still[1][n]) > 40), 0)
+  assert.ok(changed < 0.75 * usual, `${changed} pixels, ${usual} when it is sure`)
+
+  for (const [w, h] of SIZES) for (const i of [14, 20, 24, 26, 28, 32]) {
+    const { ctx, written } = notebook(createCanvas(w, h).getContext('2d'))
+    drawOverlay(ctx, { x: 0, y: 0, w, h }, holding(side('ideal', { size: 240, x: 500, y: 700 }), 0, 39), holding(side('self', { size: 640, x: 200, y: 1100, pan: 7, flip: true }), 0, 39), i, i, plain, sport)
+    const said = written.filter(t => t.text === '推定')
+    assert.ok(said.length === 2 && said.every(t => t.x >= 0 && t.x + t.w <= w && t.y >= 0), `${w}x${h}, frame ${i}: ${JSON.stringify(said)}`)
+  }
+})
+
+test('in the overlay nothing that is held leaves the picture', () => {
+  for (const [w, h] of SIZES) {
+    const ctx = createCanvas(w, h).getContext('2d'), ends: XY[] = []
+    const spy = new Proxy(ctx, {
+      get(target, key) {
+        if (key === 'arc') return (x: number, y: number, ...rest: [number, number, number]) => {
+          ends.push({ x, y })
+          target.arc(x, y, ...rest)
+        }
+        const value = Reflect.get(target, key, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+      set: (target, key, value) => Reflect.set(target, key, value, target),
+    }) as unknown as Ctx
+    const a = holding(side('ideal', { size: 240, x: 500, y: 700 })), b = holding(side('self', { size: 640, x: 200, y: 1100, pan: 7, flip: true }))
+    for (const i of [2, 14, 20, 26, 32]) drawOverlay(spy, { x: 0, y: 0, w, h }, a, b, i, i, { ...plain, layers: { picture: false, bones: false, tool: true, trace: false, headLine: false } }, sport)
+    const held = ends.length
+    for (const i of [2, 14, 20, 26, 32]) drawOverlay(spy, { x: 0, y: 0, w, h }, a, b, i, i, { ...plain, layers: { picture: false, bones: false, tool: false, trace: false, headLine: false } }, sport)
+    assert.ok(held - (ends.length - held) >= 10, 'its far end is drawn for each side in every frame')
+    assert.ok(ends.every(p => p.x > 0 && p.x < w && p.y > 0 && p.y < h), `${w}x${h}: ${JSON.stringify(ends.filter(p => p.x <= 0 || p.x >= w || p.y <= 0 || p.y >= h).slice(0, 3))}`)
   }
 })
 
@@ -265,7 +338,7 @@ const LONG: Advice = {
 
 test('the report is a full 1600 by 900 sheet with every text inside it and clear of the others', async () => {
   for (const count of [0, 1, 2, 3]) {
-    for (const name of ['', 'a.mp4', '長い名前の動画'.repeat(30) + '🏏.mov']) {
+    for (const [name, who] of [['', 'お手本'], ['a.mp4', '大谷選手'], ['長い名前の動画'.repeat(30) + '🏏.mov', 'ウラディーミル・ゲレーロ・ジュニア選手']]) {
       const canvas = createCanvas(1, 1)
       let book!: ReturnType<typeof notebook>
       const paper = {
@@ -273,9 +346,10 @@ test('the report is a full 1600 by 900 sheet with every text inside it and clear
         set height(v: number) { canvas.height = v },
         getContext: () => (book = notebook(canvas.getContext('2d'))).ctx,
       }
-      const ideal = side('ideal', { size: 300, x: 450, y: 900, name }), self = side('self', { size: 700, x: 450, y: 1100, lunge: 0.1, name })
+      const ideal = holding(side('ideal', { size: 300, x: 450, y: 900, name }), 0, 39), self = holding(side('self', { size: 700, x: 450, y: 1100, lunge: 0.1, name }), 0, 39)
       const loaded: string[] = []
       ideal.clip.load = async i => void loaded.push(`ideal ${i}`)
+      ideal.name = who
       self.clip.load = async i => void loaded.push(`self ${i}`)
       await renderReport(paper as unknown as HTMLCanvasElement, { sport, ideal, self, metrics: ODD, match: 72, advice: Array.from({ length: count }, (_, n) => ({ ...LONG, metric: `m${n + 3}` })), date: new Date(2026, 11, 26) })
       assert.deepEqual(loaded, ['ideal 20', 'self 20'])
@@ -297,7 +371,7 @@ test('the report is a full 1600 by 900 sheet with every text inside it and clear
         assert.ok(t.x >= 40 && t.y >= 16 && t.x + t.w <= 1560 && t.y + t.h <= 880, `${t.text} leaves the sheet`)
         for (const other of book.written.slice(n + 1)) assert.ok(apart(t, other), `${t.text} on ${other.text}`)
       }
-      for (const text of ['2026年12月26日', '72', '+8.4', '0.0', '−120', '+1080']) assert.ok(book.written.some(t => t.text === text), text)
+      for (const text of ['推定', '2026年12月26日', '72', '+8.4', '0.0', '−120', '+1080']) assert.ok(book.written.some(t => t.text === text), text)
       // Scores stand at the end of their rows. Each number stands at a piece of advice and beside its metric.
       const at = (text: string) => book.written.filter(t => t.text === text), rows = at('グリップの軌道')
       ODD.forEach((m, n) => assert.ok(at(String(m.score)).some(t => t.x > 1500 && Math.abs(t.y - rows[n].y) < 30), `score of row ${n}`))
@@ -305,7 +379,13 @@ test('the report is a full 1600 by 900 sheet with every text inside it and clear
         assert.equal(at(String(n)).length, n <= count ? 2 : 0)
         if (n <= count) assert.ok(at(String(n)).some(t => t.x > 890 && Math.abs(t.y - rows[n + 2].y) < 12), `number ${n} beside its metric`)
       }
-      assert.ok(at('お手本')[0].x < at('自分')[0].x)
+      // The athlete's name stands over the picture, over the column of numbers and in the headline, as much of it as there is room for.
+      const [title, column] = book.written.filter(t => t.text.startsWith(who.slice(0, 12)) && !t.text.endsWith('との一致度')), [mine] = at('自分')
+      assert.ok(title.x < mine.x && title.y === mine.y && column.x > 890 && column.x + column.w < at('自分')[1].x)
+      assert.ok(book.written.some(t => t.text.startsWith(who.slice(0, 12)) && t.text.endsWith('との一致度')))
+      if (who.length < 12) assert.deepEqual([title.text, column.text, at(`${who}との一致度`).length], [who, who, 1])
+      // Beside a name it says whose picture that is.
+      assert.equal(at('お手本').length, who === 'お手本' ? 2 : 1)
       assert.equal(at('お手本と比べて、直すところはありません。').length, count ? 0 : 1)
       assert.equal(at('長さの%は、身長を100とした割合です。お手本を上回っている指標は100点になります。').length, 1)
     }

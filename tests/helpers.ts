@@ -10,8 +10,9 @@ export const PHASES = ['stance', 'load', 'stride', 'contact', 'follow']
 type Row = [number, number[] | null, number[] | null]
 
 /** The skeleton of a real swing, and for every phase the first and last frame that a person would accept. */
-export function fixture(name: (typeof FIXTURES)[number]): { raw: RawTrack; truth: Record<string, [number, number]> } {
-  const { width, height, truth, frames } = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'))
+/** As the light model read it that the app used at first, or the full one it uses now. */
+export function fixture(name: (typeof FIXTURES)[number], model: '' | '-full' = ''): { raw: RawTrack; truth: Record<string, [number, number]> } {
+  const { width, height, truth, frames } = JSON.parse(readFileSync(new URL(`./fixtures/${name}${model}.json`, import.meta.url), 'utf8'))
   const point = (list: number[], i: number) => list.slice(3 * i, 3 * i + 3)
   const all = <T>(list: number[] | null, make: (a: number, b: number, c: number) => T) => list && PARTNER.map((_, i) => make(...(point(list, i) as [number, number, number])))
   return {

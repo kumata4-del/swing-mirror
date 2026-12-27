@@ -1,19 +1,34 @@
-import type { VideoSample } from 'mediabunny'
+import { stature } from '../core/body.ts'
 import { clean } from '../core/signal.ts'
-import type { Clip, Frame, RawFrame, Sport } from '../types.ts'
+import type { Clip, Frame, RawFrame, Sport, Track } from '../types.ts'
 import { isMemory, MediaError, trouble } from './errors.ts'
+import { findHeld, type Shots } from './held.ts'
 import { apart, around, follow, moments, place, room, same, slowed, stretch, thin, tiles, whereabouts, type Box, type Place } from './pick.ts'
 import { album } from './pictures.ts'
 import { ready, see } from './pose.ts'
+import type { Picture } from './reader.ts'
 
 export { MediaError }
 
-export interface FileClip extends Clip {
+/** What the analysis of a video leaves behind: enough to show and compare it again. */
+export interface Footage {
+  name: string
   file: File
   /** How many times slower than life the footage plays. */
   slow: number
   /** The anchor of the movement, in seconds of video. */
   at: number
+  track: Track
+  /** One for every frame of the track. */
+  pictures: Blob[]
+}
+
+export interface FileClip extends Clip, Footage {}
+
+export function fileClip(footage: Footage): FileClip {
+  const { draw, load, close } = album(footage.pictures, () => clip.onload?.())
+  const clip: FileClip = { ...footage, onload: null, draw, load, close }
+  return clip
 }
 
 interface Options {
@@ -27,6 +42,8 @@ interface Options {
 
 /** Longest side of the kept pictures, and about how many of them there are at most. */
 const SIDE = 960, MOST = 150
+/** Standing height in the small copies that show what the hands hold. */
+const TALL = 144
 
 /** Lets the page paint and answer. A timer would slow down to once a second while the page is in the background. */
 const pause = () => new Promise<void>(done => {
@@ -37,6 +54,14 @@ const pause = () => new Promise<void>(done => {
   }
   port2.postMessage(0)
 })
+
+/** The canvas as a JPEG, at once. convertToBlob and toBlob leave the work to Chrome's idle moments and give up on those only after a second, for every single picture. */
+function jpeg(canvas: HTMLCanvasElement): Blob {
+  const [, data] = canvas.toDataURL('image/jpeg', 0.85).split(',')
+  // Nothing follows the comma where there was no memory for it.
+  if (!data) throw new MediaError(trouble.memory)
+  return new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: 'image/jpeg' })
+}
 
 /** Stops waiting as soon as the person gives up. The work itself goes on for the next video. */
 const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((done, fail) => {
@@ -54,20 +79,24 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
   const { width, height } = video
   let step: 'search' | 'pose' = 'search', left = 0, share = 0
 
+  /** Work that was not planned slows the bar down instead of setting it back. */
+  const advance = () => onProgress(share += (1 - share) / Math.max(left--, 8), step)
+  const breathe = async () => {
+    await pause()
+    signal.throwIfAborted()
+  }
+
   /** Works through the pictures at these times one by one and leaves the page time to breathe. */
-  async function each(times: number[], work: (picture: VideoSample) => Promise<void>) {
+  async function each(times: number[], work: (picture: Picture) => Promise<void>) {
     for await (const picture of video.pictures(times)) {
       await work(picture)
-      // Work that was not planned slows the bar down instead of setting it back.
-      share += (1 - share) / Math.max(left--, 8)
-      onProgress(share, step)
-      await pause()
-      signal.throwIfAborted()
+      advance()
+      await breathe()
     }
   }
 
   /** That person in this picture, seen from close by. */
-  async function find(picture: VideoSample, who: Frame[]): Promise<Frame | undefined> {
+  async function find(picture: Picture, who: Frame[]): Promise<Frame | undefined> {
     const at = whereabouts(who, picture.timestamp)
     // Now and then the model misses somebody in plain view, but hardly ever at two sizes.
     for (const side of [1.6, 2.4]) {
@@ -172,21 +201,29 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
     const [from, to] = slow > 1 ? stretch(at, slow, before - 0.1, after + 0.1) : stretch(at, 1, before - 0.5, after + 0.3)
     const times = thin(video.times.filter(v => v >= from && v <= to), MOST)
     const box = room(who, times[0], times[times.length - 1], width, height), scale = Math.min(1, SIDE / Math.max(box.w, box.h))
-    const canvas = new OffscreenCanvas(Math.round(box.w * scale), Math.round(box.h * scale)), ctx = canvas.getContext('2d', { alpha: false })!
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(box.w * scale), height: Math.round(box.h * scale) }), ctx = canvas.getContext('2d', { alpha: false })!
     ctx.imageSmoothingQuality = 'high'
+    // The camera may have been closer or farther before and after.
+    const near = who.filter(f => f.t >= times[0] && f.t <= times[times.length - 1])
+    const less = Math.min(1, TALL / (scale * stature({ width, height, frames: near.length ? near : who }, 'p')))
+    const tiny = new OffscreenCanvas(Math.round(canvas.width * less), Math.round(canvas.height * less)), copy = tiny.getContext('2d', { alpha: false, willReadFrequently: true })!
+    copy.imageSmoothingQuality = 'high'
+    const shots: Shots = { width: tiny.width, height: tiny.height, data: [] }
     const frames: RawFrame[] = [], blobs: Blob[] = []
     step = 'pose'
-    left = times.length
+    // The search for what the hands hold takes about a tenth of the time.
+    left = 1.1 * times.length
     share = 0
     await each(times, async picture => {
       picture.draw(ctx, box.x, box.y, box.w, box.h, 0, 0, canvas.width, canvas.height)
-      const blob = canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
+      blobs.push(jpeg(canvas))
+      copy.drawImage(canvas, 0, 0, tiny.width, tiny.height)
+      shots.data.push(copy.getImageData(0, 0, tiny.width, tiny.height).data)
       if (!known.has(picture.timestamp)) known.set(picture.timestamp, await find(picture, who))
       const found = known.get(picture.timestamp)
       frames.push({ t: picture.timestamp, p: found?.p.map(q => ({ x: (q.x - box.x) * scale, y: (q.y - box.y) * scale, v: q.v })) ?? null, w: found?.w ?? null })
-      blobs.push(await blob)
     })
-    return { width: canvas.width, height: canvas.height, frames, blobs }
+    return { width: canvas.width, height: canvas.height, frames, blobs, shots }
   }
 
   signal.addEventListener('abort', video.close)
@@ -195,7 +232,7 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
     await unless(signal, ready(share => onProgress(share, 'model')))
     const { who, ...first } = await search()
     for (let { at, slow } = first, round = 1; ; round++) {
-      const { blobs, ...raw } = await record(who, at, slow)
+      const { blobs, shots, ...raw } = await record(who, at, slow)
       // The last pass has to do with the speed it was made for.
       const seen = judge(raw.frames, round < 3 ? o.slow : slow), assumed = slow
       if (!seen) throw new MediaError(missed)
@@ -205,16 +242,16 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
       const complete = slow >= assumed && frames[0].t < Math.max(from, times[0]) + 0.05 * slow && frames[frames.length - 1].t > Math.min(to, times[times.length - 1]) - 0.05 * slow
       if (!complete && round < 3) continue
 
-      const timed = (n: number) => clean({ ...raw, frames: frames.map(f => ({ ...f, t: f.t / n })) })!
-      const pictures = album(blobs, () => clip.onload?.())
-      const clip: FileClip = {
-        name: file.name, file, slow, at, track: timed(slow),
-        onload: null,
-        draw: pictures.draw,
-        load: pictures.load,
-        close: pictures.close,
-      }
-      return clip
+      const real = { ...raw, frames: frames.map(f => ({ ...f, t: f.t / slow })) }, joined = clean(real, true)!
+      // The pictures were kept around the anchor seen before the hands were joined. If that moves it, it was the hands that misled.
+      const track = Math.abs(joined.frames[sport.analyze(joined).auto].t - at / slow) > 0.1 ? clean(real)! : joined
+      let ticks = 0
+      const held = await findHeld(shots, track, sport.analyze(track), sport, () => {
+        if (!(++ticks % 20)) advance()
+        return breathe()
+      })
+      track.frames.forEach((f, k) => (f.held = held?.[k]))
+      return fileClip({ name: file.name, file, slow, at, track, pictures: blobs })
     }
   } catch (e) {
     signal.throwIfAborted()

@@ -1,13 +1,13 @@
 import type { PoseLandmarker } from '@mediapipe/tasks-vision'
-import type { VideoSample } from 'mediabunny'
 import type { Frame } from '../types.ts'
 import { isMemory, MediaError, trouble } from './errors.ts'
 import type { Box } from './pick.ts'
+import type { Picture } from './reader.ts'
 
 /** Side of the square the model looks at. It works on 256 pixels around a person, so more would only cost time. */
 const SIDE = 640
 /** Bytes in public/mediapipe/ apart from the small loader. */
-const TOTAL = 16_931_363
+const TOTAL = 20_551_815
 
 const local = (name: string) => new URL(`mediapipe/${name}`, document.baseURI).href
 
@@ -40,7 +40,7 @@ async function start(): Promise<PoseLandmarker> {
     return new Response(counted).arrayBuffer()
   }
   const [{ PoseLandmarker }, wasm, weights] = await Promise.all([
-    import('@mediapipe/tasks-vision'), download('vision_wasm_internal.wasm'), download('pose_landmarker_lite.task'),
+    import('@mediapipe/tasks-vision'), download('vision_wasm_internal.wasm'), download('pose_landmarker_full.task'),
   ]).catch(() => { throw new MediaError(trouble.model) })
 
   // The library writes its start-up notes to the console as errors, unless its loader finds these two.
@@ -68,7 +68,7 @@ async function start(): Promise<PoseLandmarker> {
 }
 
 /** Everybody in that part of the picture, in pixels of the whole picture. */
-export async function see(picture: VideoSample, box: Box): Promise<Frame[]> {
+export async function see(picture: Picture, box: Box): Promise<Frame[]> {
   const scale = SIDE / Math.max(box.w, box.h)
   const look = async () => {
     const task = await ready(watch)

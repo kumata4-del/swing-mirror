@@ -45,6 +45,15 @@ a { color: inherit }
   .plain:hover, .metrics button:hover { background: var(--panel) }
 }
 
+/* Buttons that put a video into a side have the colour of that side. Once it is in, they step back. */
+.choose { background: var(--ideal); color: var(--bg) }
+.self .choose { background: var(--self) }
+.choose span { display: flex; flex-direction: column; align-items: center; line-height: 1.25 }
+.choose small { font-size: 11px }
+.own .choose { background: var(--panel); color: var(--ideal) }
+.own .choose svg { display: none }
+.own.self .choose { color: var(--self) }
+
 /* Head */
 .top { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; height: var(--top); padding: 0 var(--edge); background: var(--bg) }
 .brand { display: flex; align-items: center; gap: 8px; font: 600 24px/1 "SM Num", var(--jp) }
@@ -62,6 +71,27 @@ a { color: inherit }
 .bar { display: flex; align-items: center; gap: 4px; padding: 4px var(--edge) 6px }
 .bar button { min-height: 36px; font-size: 13px; font-weight: 700 }
 .bar .quiet:first-of-type { margin-left: auto }
+/* The ideals a person keeps, and one line about what can be one. */
+.shelf { display: flex; gap: 6px; padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none }
+.shelf > * { flex: none }
+/* The row cuts off what lies outside of it. */
+.shelf :focus-visible { outline-offset: -2px }
+.shelf button { min-height: 40px; font-size: 13px; font-weight: 700 }
+.keep { background: var(--ideal); color: var(--bg) }
+.keep:disabled { opacity: .5; cursor: default }
+.pick { display: flex; align-items: center; gap: 8px; background: var(--panel); color: var(--dim) }
+.pick:has(img) { padding: 0 2px 0 4px }
+.pick span { max-width: 9em; overflow: hidden; text-overflow: ellipsis }
+.pick img { border-radius: 3px }
+.model { display: flex; background: var(--panel); border-radius: 4px }
+.model .pick { background: none }
+.shelf > [aria-pressed="true"], .model:has([aria-pressed="true"]) { background: var(--line); box-shadow: inset 0 -2px var(--text) }
+.drop-it { width: 36px; padding: 0; display: grid; place-items: center; color: var(--dim) }
+.drop-it svg { width: 14px; height: 14px }
+/* As small as one line on a phone needs. */
+.tip { padding: 0 var(--edge); color: var(--dim); font-size: clamp(11px, 3.05vw, 12px); line-height: 20px; font-feature-settings: "palt" }
+.tip .wide { display: none }
+.tip.bad { color: var(--text); font-weight: 700 }
 .panes { position: relative; flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; gap: 2px }
 /* A row of its own above the pictures, which make room while it is there: what lies below them does not move. */
 .panes:has(> .notice:not(:empty)) { grid-template-rows: auto }
@@ -70,18 +100,28 @@ a { color: inherit }
 .notice:empty { position: absolute; padding: 0 }
 .pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); overflow: hidden }
 .pane canvas { flex: 1 1 0; width: 100%; min-height: 0 }
-.pane.drop { outline: 2px solid var(--text); outline-offset: -2px }
 .pane.both { display: none }
-[data-view="overlay"] .pane { display: none }
-[data-view="overlay"] .pane.both { display: flex; grid-row: span 2 }
-figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(100% - 214px); display: flex; flex-direction: column; line-height: 1.35; pointer-events: none; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg) }
+[data-view="overlay"]:not(.dragging) .pane { display: none }
+[data-view="overlay"]:not(.dragging) .pane.both { display: flex; grid-row: span 2 }
+.target { position: absolute; inset: 6px; display: none; place-items: center; padding: 16px; text-align: center; font-size: 18px; font-weight: 700; pointer-events: none; background: rgb(13 17 23 / .8); border: 2px dashed var(--dim); border-radius: 4px }
+.dragging .target { display: grid }
+.ideal.drop .target { border-color: var(--ideal); color: var(--ideal) }
+.self.drop .target { border-color: var(--self); color: var(--self) }
+figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(100% - 236px); display: flex; flex-direction: column; line-height: 1.35; pointer-events: none; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg) }
 .ideal figcaption b { color: var(--ideal) }
 .self figcaption b { color: var(--self) }
 .pane.ideal, .pane.self { color: var(--text) }
+/* The name of the ideal in one line with the buttons, clear of the head. */
+.own.ideal figcaption { flex-direction: row; align-items: center; gap: 8px; height: 40px; width: calc(100% - 210px); max-width: 320px }
+.own.ideal figcaption b { flex: none }
+/* 16px, or Safari on a phone would zoom in on it. */
+.who { flex: 1; min-width: 0; height: 36px; text-overflow: ellipsis; padding: 0 6px; font: 700 16px/1 var(--jp); color: inherit; background: rgb(13 17 23 / .6); border: 0; border-bottom: 2px solid var(--ideal); border-radius: 3px 3px 0 0; pointer-events: auto }
+.who::placeholder { color: var(--text); opacity: .75; font-weight: 400 }
+.hint { position: absolute; top: 52px; right: 8px; display: none; color: var(--dim); font-size: 12px }
 .file { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px }
-.tools button { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; font-size: 13px; font-weight: 700; background: var(--panel) }
-.tools .primary { background: var(--text) }
+.tools button { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 10px; font-size: 13px; font-weight: 700 }
+.tools button:where(:not(.choose)) { background: var(--panel) }
 .tools svg { width: 18px; height: 18px }
 .tools [aria-pressed="true"] { box-shadow: inset 0 -2px var(--text) }
 .when { position: absolute; left: var(--edge); bottom: 8px; font-size: 20px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg) }
@@ -89,10 +129,13 @@ figcaption { position: absolute; top: 6px; left: var(--edge); max-width: calc(10
 .tuning .tune { display: flex }
 .tuning .when { display: none }
 .tune button { flex: 1 1 auto; min-height: 40px; padding: 0 8px; font-size: 13px; font-weight: 700; background: var(--panel) }
+/* Both pictures stay equally large when only one of them has a video to go back to. */
+.pane:not(.own) .retake { visibility: hidden }
+.panes:not(:has(.own)) .retake { display: none }
 /* Its line stays when there is nothing to say, so that the picture does not jump. */
 .why { flex: 1 1 100%; min-height: 20px; padding: 0 var(--edge); font-size: 12px; line-height: 20px }
 .tune button:disabled { color: var(--dim); background: none; cursor: default }
-.busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; text-wrap: balance; background: rgb(13 17 23 / .88) }
+.busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow: auto; gap: 10px; padding: 16px; text-align: center; text-wrap: balance; background: rgb(13 17 23 / .88) }
 progress { width: min(260px, 100%); height: 6px; appearance: none; border: 0; background: var(--line) }
 progress::-webkit-progress-bar { background: var(--line) }
 progress::-webkit-progress-value { background: var(--text) }
@@ -103,7 +146,9 @@ progress::-moz-progress-bar { background: var(--text) }
 .layers { position: fixed; top: calc(var(--top) + 40px); right: var(--edge) }
 input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--text) }
 .blend { display: flex; align-items: center; gap: 8px; padding: 0 var(--edge) }
-.mix { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 13px }
+.mix b { max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.blend button { flex: none }
+.mix { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 13px }
 .blend input[type="range"] { flex: 1; min-width: 0; height: var(--hit); accent-color: var(--text) }
 .blend button { font-size: 13px; font-weight: 700 }
 .shift { position: fixed; right: var(--edge); bottom: 230px }
@@ -133,7 +178,7 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--text) }
 h2 { font-size: 16px; margin: 24px 0 4px }
 .notes { margin-top: 8px; font-size: 14px }
 .notes li { display: flex; gap: 10px }
-.notes b { flex: none; width: 3em }
+.notes b { flex: none; min-width: 3em; max-width: 40% }
 .advice li { display: grid; grid-template-columns: 30px minmax(0, 1fr); padding: 16px 0; border-top: 1px solid var(--line) }
 .advice li > * { grid-column: 2 }
 .advice .rank { grid-column: 1; grid-row: 1; font-size: 26px; line-height: 28px }
@@ -142,8 +187,7 @@ h2 { font-size: 16px; margin: 24px 0 4px }
 .advice dt { color: var(--dim) }
 .advice dd b { display: block }
 .advice .plain { justify-self: start; font-size: 14px; font-weight: 700 }
-.legend { display: grid; grid-template-columns: 74px 1fr 74px 60px; font-size: 13px; color: var(--dim) }
-.legend .self { grid-column: 3 }
+.legend { display: grid; grid-template-columns: 1fr 74px 60px; font-size: 13px; color: var(--dim) }
 .legend span:nth-child(n + 2) { text-align: right }
 .metrics li { border-top: 1px solid var(--line) }
 .metrics button { width: 100%; display: grid; grid-template-columns: 74px 1fr 74px 60px; align-items: center; gap: 2px 0; padding: 10px 0; text-align: left; white-space: normal; border-radius: 0 }
@@ -175,16 +219,25 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   :root { --top: 40px; --hit: 40px; --edge: max(12px, env(safe-area-inset-left)) }
   .brand span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 20px }
   .tabs { justify-content: flex-start; gap: 18px; margin-left: 16px }
-  .stage { display: grid; grid-template: "panes bar" auto "panes phases" 1fr "panes drive" auto "time time" auto / minmax(0, 1fr) 252px; height: calc(100svh - var(--top)); min-height: 306px }
-  .deck { display: contents }
+  .stage { display: grid; grid-template: "tip bar" auto "panes bar" auto "panes shelf" auto "panes phases" 1fr "panes drive" auto "time time" auto / minmax(0, 1fr) 264px; height: calc(100svh - var(--top)); min-height: 312px }
+  .deck, .models { display: contents }
+  .tip { grid-area: tip; padding: 0 12px; margin-left: calc(var(--edge) - 12px); font-size: 12px }
+  .tip .wide { display: inline }
+  .tip .slim { display: none }
+  .shelf { grid-area: shelf; padding: 0 var(--edge) 0 10px }
   .panes { grid-area: panes; grid-template-columns: 1fr 1fr; margin-left: calc(var(--edge) - 12px) }
-  figcaption { top: 48px; left: 12px; max-width: calc(100% - 24px) }
-  .when { left: 12px }
+  /* On the ground: above it the pictures are too low for a name that covers no head. */
+  figcaption, .own.ideal figcaption { top: auto; bottom: 2px; left: 12px; height: 28px; width: auto; max-width: calc(100% - 100px); padding: 0 6px; margin-left: -6px; flex-direction: row; align-items: center; gap: 8px; background: rgb(13 17 23 / .75); border-radius: 4px }
+  figcaption b { flex: none }
+  .who { height: 28px }
+  /* Beside the button for the video there is only room for the sign. */
+  .tools button:not(.choose) { font-size: 0 }
+  .when { left: auto; right: 12px; bottom: 6px }
+  .tuning figcaption, .tuning .own.ideal figcaption { top: 6px; bottom: auto; height: 40px; background: none }
   .notice, .why { padding-left: 12px }
   .tune button { min-height: 36px }
-  .bar { grid-area: bar; flex-wrap: wrap; padding: 0 var(--edge) 0 10px }
-  .bar .seg { flex: 1 1 100% }
-  .bar .seg button { flex: 1 }
+  .bar { grid-area: bar; justify-content: space-between; gap: 0; padding: 0 var(--edge) 4px 10px }
+  .bar button { padding: 0 8px }
   .bar .quiet:first-of-type { margin-left: 0 }
   .phases { grid-area: phases; grid-template-columns: repeat(3, 1fr); align-content: center; padding: 0 var(--edge) 0 10px }
   .drive { grid-area: drive; flex-direction: column; align-items: stretch; padding: 0 var(--edge) 4px 10px; gap: 4px }
@@ -192,20 +245,35 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .time { grid-area: time; margin: 0 var(--edge); height: 62px }
   #speed button { flex: 1 }
   .layers { top: 90px }
-  .shift { bottom: 80px; right: 264px }
+  .shift { bottom: 80px; right: 276px }
   [data-view="overlay"] .pane.both { grid-row: auto; grid-column: span 2 }
   .result { display: block; max-width: 720px; margin: 0 auto }
 }
 
-/* Too low for the name of the file above the buttons for tuning. */
-@media (orientation: landscape) and (max-height: 380px) and (min-width: 560px) {
-  .tuning .file { display: none }
+/* A small phone held sideways: the colour of its line says whose name it is. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 739px) {
+  body:not(.tuning) .own.ideal figcaption b { display: none }
+  .tip .wide { display: none }
+  .tip .slim { display: inline }
+}
+
+/* While a phone is used for tuning, its small pictures keep only what that needs. */
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) {
+  .tuning .choose, .tuning .file, .tuning .who, .tuning .shelf { display: none }
+}
+
+/* Phones upright. The bars of the browser take a fifth of the screen, and the pictures must not pay for the row of kept ideals. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .stage:where(:has(.shelf:not([hidden]))) { min-height: 620px }
+  .tuning .stage { min-height: 660px }
 }
 
 @media (min-width: 600px) and (min-height: 501px) {
   .panes { grid-template-columns: 1fr 1fr }
   [data-view="overlay"] .pane.both { grid-row: auto; grid-column: span 2 }
   .brand span { position: static; width: auto; height: auto; overflow: visible; clip-path: none }
+  .tip .wide { display: inline }
+  .tip .slim { display: none }
   .tabs { flex: none; gap: 24px; margin-left: 24px }
   .tabs button { font-size: 15px }
 }
@@ -216,11 +284,11 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .private { display: block; margin-left: auto }
   footer p { display: none }
   .stage { position: sticky; top: var(--top); height: calc(100dvh - var(--top)); min-height: 0; padding-left: var(--edge) }
-  .bar, .deck { padding-left: 0; padding-right: 0 }
-  .bar .quiet:first-of-type { margin-left: 0 }
-  .layers-open { display: none }
-  .layers { position: static; display: flex; gap: 18px; margin: 0 auto 0 16px; padding: 0; border: 0; background: none }
-  .layers label { min-height: 36px; gap: 6px }
+  .bar, .deck, .shelf, .tip { padding-left: 0; padding-right: 0 }
+  .models { display: flex; align-items: center; gap: 16px; padding-bottom: 6px }
+  .shelf { min-width: 0 }
+  .tip { flex: 1 1 0; min-width: 50%; font-size: 13px }
+  .layers { right: 480px }
   .phases button { font-size: 15px }
   .time { height: 92px }
   .drive { padding: 8px 0 14px }
@@ -231,11 +299,36 @@ dialog video { width: 100%; max-height: min(60dvh, 100dvh - 210px); background: 
   .result { padding: 0 var(--edge) 32px 28px }
 }
 
+/* Room for all switches in the bar. */
+@media (min-width: 1260px) and (min-height: 501px) {
+  .bar .quiet:first-of-type { margin-left: 0 }
+  .layers-open { display: none }
+  .layers { position: static; display: flex; gap: 18px; margin: 0 auto 0 16px; padding: 0; border: 0; background: none }
+  .layers label { min-height: 36px; gap: 6px }
+}
+
+/* Two pictures side by side with little room each: the name gets a line of its own, still above the head. */
+@media (min-width: 600px) and (max-width: 1299px) and (min-height: 501px) {
+  .own.ideal figcaption { top: 48px; width: calc(100% - 24px); height: 36px }
+}
+
+/* A mouse cannot push the row aside. */
+@media (hover: hover) and (pointer: fine) {
+  .shelf { scrollbar-width: thin; scrollbar-color: var(--dim) transparent }
+}
+
+/* Only where there is something to drop with. */
+@media (hover: hover) and (pointer: fine) and (min-width: 600px) and (min-height: 501px) {
+  .pane:not(.own) .hint { display: block }
+}
+
 /* Phones narrower than the row of controls. */
 @media (max-width: 389px) {
+  .stage { min-height: 620px }
   .tabs button { padding: 0; font-size: 12px }
-  /* Room for the names and the buttons for tuning in two pictures above each other. */
-  .tuning .stage { min-height: 600px }
+  .tools button:not(.choose) { font-size: 0 }
+  figcaption { max-width: calc(100% - 206px) }
+  .own.ideal figcaption { width: calc(100% - 180px) }
   .drive { flex-wrap: wrap }
   #speed { flex: 1 }
   #speed button { flex: 1; min-width: 36px; padding: 0 5px }

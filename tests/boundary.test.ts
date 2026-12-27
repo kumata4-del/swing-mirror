@@ -6,7 +6,7 @@ import { test } from 'node:test'
 const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts')).map(f => join(dir, f))
 
 test('the shared parts do not know which sport they serve', () => {
-  for (const file of ['core', 'media', 'view', 'ui'].flatMap(d => files(join('src', d))).concat('src/types.ts', 'src/main.ts')) {
+  for (const file of ['core', 'media', 'view', 'ui'].flatMap(d => files(join('src', d))).concat('src/types.ts', 'src/pair.ts', 'src/main.ts')) {
     const code = readFileSync(file, 'utf8')
     assert.doesNotMatch(code, /from '[^']*sports\/batting/, file)
     assert.doesNotMatch(code, /phases\.(stance|load|stride|contact|follow)|'(stance|load|stride|contact|follow)'/, `${file} names a batting phase`)

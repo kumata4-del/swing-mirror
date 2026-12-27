@@ -1,7 +1,7 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { COLOR, FONT } from '../theme.ts'
 import type { Ctx, Frame, Side, Sport } from '../types.ts'
-import { dots, frameOf, headLine, headRing, line, picture, place, silhouette, skeleton, stage, stroke, tall, trace, type Box, type Layers, type Shot } from './body.ts'
+import { dots, frameOf, headLine, headRing, line, picture, place, silhouette, skeleton, stage, stroke, tall, tool, trace, type Box, type Layers, type Shot } from './body.ts'
 
 /** Size of a label, its distance to its neighbours and the edge, and to the bodies. */
 const LABEL = { w: 68, h: 38, gap: 4, clear: 12 }
@@ -22,12 +22,14 @@ export interface OverlayOptions {
 export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: number, si: number, o: OverlayOptions, sport: Sport) {
   const [mine, theirs] = [reach(ideal, sport), reach(self, sport)]
   const left = Math.min(mine[0], theirs[0]), right = Math.max(mine[1], theirs[1])
-  // The whole swing stands in the middle, with room for the labels on both sides.
-  const size = Math.min(0.7 * box.h, (box.w - 2 * (LABEL.gap + LABEL.w + LABEL.clear)) / (right - left))
+  const [behind, front] = [ideal, self].flatMap(s => reach(s, sport, true)).reduce(([a, b], v) => [Math.min(a, v - 0.03), Math.max(b, v + 0.03)], [0, 0])
+  // The bodies stand in the middle, with room for the labels on both sides, and what they swing stays inside.
+  const size = Math.min(0.58 * box.h, (box.w - 2 * (LABEL.gap + LABEL.w + LABEL.clear)) / (right - left), box.w / (front - behind))
+  const middle = Math.min(box.w - size * front, Math.max(-size * behind, box.w / 2 - (size * (left + right)) / 2))
   const shot = (side: Side, i: number, zoom: number, dx: number, dy: number): Shot => ({
     side, i, k: (size * zoom) / side.analysis.body.scale,
-    x: box.x + box.w / 2 - (size * (left + right)) / 2 + (size * dx) / 100,
-    y: box.y + box.h * 0.52 + (size * dy) / 100,
+    x: box.x + middle + (size * dx) / 100,
+    y: box.y + box.h * 0.6 + (size * dy) / 100,
     from: n => hips(side.track.frames[n]),
   })
   const a = shot(ideal, ii, 1, 0, 0), b = shot(self, si, o.zoom, o.dx, o.dy)
@@ -58,10 +60,15 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
     ctx.globalAlpha = share
     if (o.layers.bones) skeleton(ctx, s)
     else if (o.layers.headLine) headRing(ctx, s)
-    if (o.layers.trace) trace(ctx, s, sport)
+    if (o.layers.trace) trace(ctx, s, sport, o.layers)
   }
   ctx.globalAlpha = both
   labels(ctx, box, a, b, sport)
+  // Over the labels, or they would hide it when it lies level.
+  if (o.layers.tool) for (const [s, share] of shares) {
+    ctx.globalAlpha = share
+    tool(ctx, s, sport, COLOR[s.side.role])
+  }
   ctx.globalAlpha = 1
   note(ctx, box)
   ctx.restore()
@@ -92,13 +99,13 @@ function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
 const swing = ({ track, analysis: { phases } }: Side, sport: Sport) =>
   track.frames.slice(phases[sport.phases[0].id], phases[sport.phases[sport.phases.length - 1].id] + 1)
 
-/** How far the body gets to the left and right of the hips during the swing, in standing heights. */
-function reach(side: Side, sport: Sport): [number, number] {
+/** How far the body gets to the left and right of the hips during the swing, in standing heights, on request with what the hands hold. */
+function reach(side: Side, sport: Sport, all = false): [number, number] {
   const { scale } = side.analysis.body
   let left = 0, right = 0
   for (const f of swing(side, sport)) {
     const { x } = hips(f)
-    for (const p of f.p) {
+    for (const p of all && f.held ? [...f.p, f.held.tip] : f.p) {
       left = Math.min(left, p.x - x)
       right = Math.max(right, p.x - x)
     }
