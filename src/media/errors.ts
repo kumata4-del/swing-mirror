@@ -1,6 +1,9 @@
 /** Its message is for the person at the screen: what happened, then what to do. */
 export class MediaError extends Error {}
 
+/** What is on show is not the ideal that is kept under its number any more. It can be kept as another one. */
+export class Adrift extends MediaError {}
+
 export const trouble = {
   browser: 'このブラウザでは動画を解析できません。最新のChrome、Edge、Safariのどれかで開いてください。',
   file: 'このファイルは動画として開けませんでした。壊れていないMP4、MOV、WebMの動画を選んでください。',
@@ -13,6 +16,7 @@ export const trouble = {
   full: '端末の空きが足りず、保存できませんでした。使わないマイ見本を消すか、短く切った動画でお試しください。',
   store: 'このブラウザでは見本の保存を使えません。プライベートブラウズのときは、ふつうのタブで開いてください。',
   gone: 'この見本は、もう保存されていません。',
+  replaced: '別のタブで解析し直された見本なので、ここでの変更は保存していません。',
 }
 
 export const isMemory = (e: unknown) => /memory|allocat/i.test(String(e))

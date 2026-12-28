@@ -5,7 +5,7 @@ const PIECES = [[11], [13, 15, 17, 19, 21], [23], [25, 27, 29, 31]]
 const SIGMA = { arm: 0.013, body: 0.027, depth: 0.04 }
 
 /** Fills what is not a number: in a straight line over time inside, held at the ends. False when there is nothing to go by. */
-function fill(t: number[], x: number[]): boolean {
+export function fill(t: number[], x: number[]): boolean {
   let last = -1
   for (let k = 0; k < x.length; k++) {
     if (!Number.isFinite(x[k])) continue
@@ -60,9 +60,12 @@ export function clean(raw: RawTrack, joined = false): Track | null {
   const lists = marks.map(m => [m.x, m.y, m.wx, m.wy, m.wz, m.v])
   const fillAll = () => lists.every(l => l.every(x => fill(t, x)))
   if (!fillAll()) return null
-  const middle = (axis: 'x' | 'y', ...ids: number[]) => t.map((_, k) => ids.reduce((sum, i) => sum + marks[i][axis][k], 0) / ids.length)
+  const middle = (axis: 'x' | 'y' | 'wx' | 'wy' | 'wz', ...ids: number[]) => t.map((_, k) => ids.reduce((sum, i) => sum + marks[i][axis][k], 0) / ids.length)
   const top = [middle('x', 11, 12), middle('y', 11, 12)], low = [middle('x', 23, 24), middle('y', 23, 24)]
   const tall = median(t.map((_, k) => Math.hypot(top[0][k] - low[0][k], top[1][k] - low[1][k]))) / 0.3
+  // Everything is measured in parts of the height, in the picture as well as in metres.
+  const trunk = (['wx', 'wy', 'wz'] as const).map(axis => [middle(axis, 11, 12), middle(axis, 23, 24)])
+  if (!(tall > 0 && median(t.map((_, k) => Math.hypot(...trunk.map(([a, b]) => a[k] - b[k])))) > 0)) return null
 
   // The model jumps to somebody else, or reads the body upside down, for a few frames. What was filled in beside them came from them.
   const ends = [top, low], usual = ends.map(end => end.map(x => t.map(now => median(x.filter((_, j) => Math.abs(t[j] - now) <= 0.2)))))
@@ -114,24 +117,39 @@ export function clean(raw: RawTrack, joined = false): Track | null {
     }
   }
 
-  /** Finds the cheapest story of which frames have the two sides swapped, and swaps those back. Being swapped costs a little all the time, so legs that really cross are left alone. */
+  /** Finds the cheapest story of which frames have the two sides swapped, and swaps those back. Being swapped costs a little all the time, so legs that really cross are left alone.
+   * On the way from one to the other the model may put both sides in the middle for a frame, which then looks as near to either. Such a frame may be passed over, and is filled in from beside it. */
   function untangle(piece: number[]) {
-    const step = (i: number, j: number, k: number) => Math.hypot(marks[j].x[k] - marks[i].x[k - 1], marks[j].y[k] - marks[i].y[k - 1]) / tall
-    const turned: boolean[][] = [[false, false]]
-    let cost = [0, 0]
-    for (let k = 1; k < t.length; k++) {
-      let same = 0, crossed = 0
-      for (const i of piece) {
-        same += step(i, i, k) + step(i + 1, i + 1, k)
-        crossed += step(i, i + 1, k) + step(i + 1, i, k)
-      }
-      turned.push([0, 1].map(s => cost[1 - s] + crossed < cost[s] + same))
-      cost = [0, 1].map(s => (turned[k][s] ? cost[1 - s] + crossed : cost[s] + same) + s * 6 * (t[k] - t[k - 1]))
+    // From the side the hips lie on each other in the picture, but in metres they are always a hip's width apart. Four times, because the legs are four points as well.
+    const step = piece[0] === 23
+      ? (i: number, j: number, from: number, k: number) => 4 * Math.hypot(marks[j].wx[k] - marks[i].wx[from], marks[j].wy[k] - marks[i].wy[from], marks[j].wz[k] - marks[i].wz[from])
+      : (i: number, j: number, from: number, k: number) => Math.hypot(marks[j].x[k] - marks[i].x[from], marks[j].y[k] - marks[i].y[from]) / tall
+    const way = (from: number, k: number, other: 0 | 1) => piece.reduce((sum, i) => sum + step(i, i + other, from, k) + step(i + 1, i + 1 - other, from, k), 0)
+    // For every frame, unswapped and swapped: the cost so far, and the frame and the state it came from.
+    const story = [[0, 1].map(state => ({ cost: 0, from: -1, state }))]
+    for (let k = 1, before = 0, same = 0; k < t.length; k++) {
+      before = same
+      same = way(k - 1, k, 0)
+      // Passing over a frame must not pay by itself, or the way of a fast hand would be cut short: the detour through it is paid for all the same.
+      // Legs really do pass each other, so they need a clearer case than the rest.
+      const crossed = way(k - 1, k, 1), over = k > 1 ? way(k - 2, k, 1) + before + same - way(k - 2, k, 0) + (piece[0] === 25 ? 2 : 1) : 0
+      story.push([0, 1].map(s => {
+        const ways = [{ cost: story[k - 1][s].cost + same, from: k - 1, state: s }, { cost: story[k - 1][1 - s].cost + crossed, from: k - 1, state: 1 - s }]
+        if (over) ways.push({ cost: story[k - 2][1 - s].cost + over, from: k - 2, state: 1 - s })
+        const best = ways.reduce((a, b) => (b.cost < a.cost ? b : a))
+        return { ...best, cost: best.cost + s * 6 * (t[k] - t[k - 1]) }
+      }))
     }
-    let s = cost[1] < cost[0] ? 1 : 0
-    for (let k = t.length - 1; k >= 0; k--) {
-      if (s) for (const i of piece) lists[i].forEach((x, n) => ([x[k], lists[i + 1][n][k]] = [lists[i + 1][n][k], x[k]]))
-      if (turned[k][s]) s = 1 - s
+    const end = story[t.length - 1]
+    for (let k = t.length - 1, s = end[1].cost < end[0].cost ? 1 : 0; k >= 0;) {
+      const { from, state } = story[k][s]
+      for (const i of piece) lists[i].forEach((x, n) => {
+        const y = lists[i + 1][n]
+        if (s) [x[k], y[k]] = [y[k], x[k]]
+        if (from === k - 2) x[k - 1] = y[k - 1] = NaN
+      })
+      k = from
+      s = state
     }
   }
 }

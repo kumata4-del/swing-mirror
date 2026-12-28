@@ -4,6 +4,7 @@ import { mirror } from '../src/core/landmarks.ts'
 import { clean } from '../src/core/signal.ts'
 import { faceSameWay, filmed, replace, sideOf, type Pair, type Role, type Slot } from '../src/pair.ts'
 import { batting } from '../src/sports/batting/index.ts'
+import { pitching } from '../src/sports/pitching/index.ts'
 import type { Clip, Track } from '../src/types.ts'
 import { renderResults } from '../src/ui/results.ts'
 import { fixture } from './helpers.ts'
@@ -40,16 +41,32 @@ test('a new ideal that faces the other way is turned, and told', () => {
   for (const p of [pair, same]) assert.equal(sideOf(batting, 'ideal', p.ideal).analysis.facing.dir, sideOf(batting, 'self', p.self).analysis.facing.dir)
 })
 
-test('a name takes the place of the usual word wherever the two sides are told apart', () => {
-  class Node {
-    [key: string]: unknown
-    all: unknown[] = []
-    append(...more: unknown[]) { this.all.push(...more) }
-    replaceChildren(...more: unknown[]) { this.all = more }
-    setAttribute(name: string, value: string) { this[name] = value }
+/** Just enough of a page to read what is written on it. */
+class Node {
+  [key: string]: unknown
+  all: unknown[] = []
+  append(...more: unknown[]) { this.all.push(...more) }
+  replaceChildren(...more: unknown[]) { this.all = more }
+  setAttribute(name: string, value: string) { this[name] = value }
+}
+Object.assign(globalThis, { document: { createElement: () => new Node() } })
+const read = (what: unknown): string => (what instanceof Node ? what.all.map(read).join('') : String(what))
+
+test('the word about guessed depth is there only for numbers that depend on it', () => {
+  for (const sport of [batting, pitching]) {
+    const [demo] = sport.demos, sides = { ideal: sideOf(sport, 'ideal', { clip: demo.ideal(), flip: false }), self: sideOf(sport, 'self', { clip: demo.self(), flip: false }) }
+    const all = sport.compare(sides.ideal.analysis, sides.self.analysis), deep = all.filter(m => m.depth).map(m => m.label).join('、')
+    const last = (metrics: typeof all) => {
+      const root = new Node()
+      renderResults(root as unknown as HTMLElement, sport, sides, metrics, [], () => {}, () => {})
+      return read(root.all.at(-1))
+    }
+    assert.ok(deep && last(all).endsWith(`100点になります。${deep}は、1台のカメラから奥行きを推定するため、ほかより誤差が大きくなります。`), last(all))
+    assert.equal(last(all.filter(m => !m.depth)), '長さの%は、身長を100とした割合です。お手本を上回っている指標は100点になります。')
   }
-  Object.assign(globalThis, { document: { createElement: () => new Node() } })
-  const read = (what: unknown): string => (what instanceof Node ? what.all.map(read).join('') : String(what))
+})
+
+test('a name takes the place of the usual word wherever the two sides are told apart', () => {
   const words = (name?: string) => {
     const root = new Node(), sides = { ideal: sideOf(batting, 'ideal', { ...video(), name }), self: sideOf(batting, 'self', lunge.self) }
     sides.ideal.analysis.notes.push('一言')
@@ -57,8 +74,8 @@ test('a name takes the place of the usual word wherever the two sides are told a
     const inside = (what: unknown): Node[] => (what instanceof Node ? [what, ...what.all.flatMap(inside)] : [])
     return { text: read(root), spoken: inside(root).map(n => n['aria-label']).filter(Boolean).join() }
   }
-  const { text, spoken } = words('大谷選手')
-  for (const part of ['大谷選手との一致度', '大谷選手自分差', '大谷選手一言']) assert.ok(text.includes(part), part)
-  assert.ok(spoken.includes(' 大谷選手') && !spoken.includes('お手本'))
+  const { text, spoken } = words('見本A')
+  for (const part of ['見本Aとの一致度', '見本A自分差', '見本A一言']) assert.ok(text.includes(part), part)
+  assert.ok(spoken.includes(' 見本A') && !spoken.includes('お手本'))
   for (const none of [undefined, '']) assert.ok(words(none).text.includes('お手本との一致度') && words(none).text.includes('お手本自分差'))
 })

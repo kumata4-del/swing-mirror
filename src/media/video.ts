@@ -40,8 +40,8 @@ interface Options {
   onProgress(share: number, step: 'model' | 'search' | 'pose'): void
 }
 
-/** Longest side of the kept pictures, and about how many of them there are at most. */
-const SIDE = 960, MOST = 150
+/** Longest side of the kept pictures, and about how many of them there are at most for every second. */
+const SIDE = 960, MOST = 75
 /** Standing height in the small copies that show what the hands hold. */
 const TALL = 144
 
@@ -72,6 +72,8 @@ const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((don
 export async function openVideo(file: File, sport: Sport, o: Options): Promise<FileClip> {
   const { signal, onProgress } = o
   const [before, after] = sport.window
+  /** Until the movement is known, either side of the body may be the one that makes it. */
+  const traces = (['left', 'right'] as const).map(lead => (f: Frame) => sport.trace(f, { lead, dir: 1 }))
   const missed = `${sport.label}の動きが見つかりませんでした。構えから終わりまで映っている動画を選んでください。`
   signal.throwIfAborted()
   const { read } = await import('./reader.ts').catch(() => { throw new MediaError(trouble.model) })
@@ -141,7 +143,7 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
   /** The same for a part of a coarse search. Whoever is said to move many times slower than life has to look like it. */
   function guess(who: Frame[], from: number, to: number) {
     const seen = judge(who.filter(f => f.t > from && f.t < to))
-    return seen && (seen.slow <= 2 || slowed(who, sport.trace, seen.at, seen.slow)) ? seen : null
+    return seen && (seen.slow <= 2 || traces.some(trace => slowed(who, trace, seen.at, seen.slow))) ? seen : null
   }
 
   /** The athlete, the anchor and the speed of the footage, as far as a few pictures from the whole video can tell. */
@@ -158,7 +160,7 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
       const found: Frame[][] = []
       await each(coarse, async picture => void found.push(await see(picture, view)))
       const people = follow(found)
-      let best = moments(people, sport.trace, !near)
+      let best = moments(people, traces, !near)
       if (near) {
         for (const { who, t } of best) {
           const fresh = times.filter(v => Math.abs(v - t) <= near && !who.some(f => Math.abs(f.t - v) < 0.001))
@@ -168,7 +170,7 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
           })
           who.sort((a, b) => a.t - b.t)
         }
-        best = moments([...new Set(best.map(m => m.who))], sport.trace)
+        best = moments([...new Set(best.map(m => m.who))], traces)
       }
       if (o.at !== undefined) {
         // Somebody larger may stand near the athlete, who then shows in a closer view only.
@@ -199,7 +201,7 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
   async function record(who: Frame[], at: number, slow: number) {
     // The ends of slow motion from a phone run at normal speed again and would look like another movement.
     const [from, to] = slow > 1 ? stretch(at, slow, before - 0.1, after + 0.1) : stretch(at, 1, before - 0.5, after + 0.3)
-    const times = thin(video.times.filter(v => v >= from && v <= to), MOST)
+    const times = thin(video.times.filter(v => v >= from && v <= to), MOST * (after - before + 0.8))
     const box = room(who, times[0], times[times.length - 1], width, height), scale = Math.min(1, SIDE / Math.max(box.w, box.h))
     const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(box.w * scale), height: Math.round(box.h * scale) }), ctx = canvas.getContext('2d', { alpha: false })!
     ctx.imageSmoothingQuality = 'high'
@@ -217,8 +219,8 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
     await each(times, async picture => {
       picture.draw(ctx, box.x, box.y, box.w, box.h, 0, 0, canvas.width, canvas.height)
       blobs.push(jpeg(canvas))
-      copy.drawImage(canvas, 0, 0, tiny.width, tiny.height)
-      shots.data.push(copy.getImageData(0, 0, tiny.width, tiny.height).data)
+      if (sport.tool) copy.drawImage(canvas, 0, 0, tiny.width, tiny.height)
+      if (sport.tool) shots.data.push(copy.getImageData(0, 0, tiny.width, tiny.height).data)
       if (!known.has(picture.timestamp)) known.set(picture.timestamp, await find(picture, who))
       const found = known.get(picture.timestamp)
       frames.push({ t: picture.timestamp, p: found?.p.map(q => ({ x: (q.x - box.x) * scale, y: (q.y - box.y) * scale, v: q.v })) ?? null, w: found?.w ?? null })
@@ -242,15 +244,15 @@ export async function openVideo(file: File, sport: Sport, o: Options): Promise<F
       const complete = slow >= assumed && frames[0].t < Math.max(from, times[0]) + 0.05 * slow && frames[frames.length - 1].t > Math.min(to, times[times.length - 1]) - 0.05 * slow
       if (!complete && round < 3) continue
 
-      const real = { ...raw, frames: frames.map(f => ({ ...f, t: f.t / slow })) }, joined = clean(real, true)!
+      const real = { ...raw, frames: frames.map(f => ({ ...f, t: f.t / slow })) }, joined = clean(real, !!sport.tool)!
       // The pictures were kept around the anchor seen before the hands were joined. If that moves it, it was the hands that misled.
-      const track = Math.abs(joined.frames[sport.analyze(joined).auto].t - at / slow) > 0.1 ? clean(real)! : joined
+      const plain = Math.abs(joined.frames[sport.analyze(joined).auto].t - at / slow) > 0.1 ? clean(real)! : joined, track = sport.mend?.(plain) ?? plain
       let ticks = 0
-      const held = await findHeld(shots, track, sport.analyze(track), sport, () => {
+      const held = sport.tool && await findHeld(shots, track, sport.analyze(track), { ...sport, tool: sport.tool }, () => {
         if (!(++ticks % 20)) advance()
         return breathe()
       })
-      track.frames.forEach((f, k) => (f.held = held?.[k]))
+      if (sport.tool) track.frames.forEach((f, k) => (f.held = held?.[k]))
       return fileClip({ name: file.name, file, slow, at, track, pictures: blobs })
     }
   } catch (e) {

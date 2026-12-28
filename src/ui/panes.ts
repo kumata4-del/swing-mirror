@@ -20,6 +20,7 @@ interface Actions {
 
 /** The two pictures with everything that belongs to one of them: name, file, mirror, progress, hand-tuned anchor. */
 export function createPanes(root: HTMLElement, sport: Sport, act: Actions) {
+  const thisOne = () => `このコマを${phaseLabel(sport, sport.anchor)}に`
   const make = (role: Role) => {
     const [choose, extra] = CHOOSE[role]
     const canvas = el('canvas', { role: 'img', 'aria-label': `${NAME[role]}の映像` })
@@ -33,7 +34,7 @@ export function createPanes(root: HTMLElement, sport: Sport, act: Actions) {
     const when = el('output', { className: 'when num' })
     const input = el('input', { type: 'file', accept: 'video/*,.mp4,.mov,.webm,.m4v', hidden: true })
     const flip = el('button', { type: 'button', title: '左右を反転する', onclick: () => act.onFlip(role) }, icon('flip'), '反転')
-    const [earlier, later, here] = ([['−1コマ', -1], ['＋1コマ', 1], [`このコマを${phaseLabel(sport, sport.anchor)}に`, 'here']] as const)
+    const [earlier, later, here] = ([['−1コマ', -1], ['＋1コマ', 1], [thisOne(), 'here']] as const)
       .map(([label, by]) => el('button', { type: 'button', 'aria-describedby': `why-${role}`, onclick: () => act.onAnchor(role, by) }, label))
     const why = el('p', { className: 'why', id: `why-${role}` })
     const auto = el('button', { type: 'button', onclick: () => act.onAnchor(role, 'auto') })
@@ -97,6 +98,11 @@ export function createPanes(root: HTMLElement, sport: Sport, act: Actions) {
   }
 
   return {
+    use(next: Sport) {
+      sport = next
+      for (const p of [panes.ideal, panes.self]) p.here.textContent = thisOne()
+      tell(null)
+    },
     canvases: { ideal: panes.ideal.canvas, self: panes.self.canvas, both },
     /** turned: it was mirrored just now without being asked. */
     show(side: Side, turned: boolean) {

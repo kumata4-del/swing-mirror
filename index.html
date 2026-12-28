@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SwingMirror お手本と比べて直すバッティング</title>
-<meta name="description" content="お手本と自分のスイング動画をインパクトでそろえて比べ、直すところを3つ教えます。動画は端末の外に出ません。">
+{{page}}
 <meta name="theme-color" content="#0d1117">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/src/style.css">
@@ -22,7 +21,8 @@
 </svg>
 
 <header class="top">
-  <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ideal" d="M10.5 3v18H2z"/><path class="self" d="M13.5 3v18H22z"/></svg><span>SwingMirror</span></h1>
+  <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ideal" d="M10.5 3v18H2z"/><path class="self" d="M13.5 3v18H22z"/></svg><span>{{brand}}</span></h1>
+  <div class="seg" id="sport" role="group" aria-label="競技"></div>
   <div class="tabs" id="sets" role="group" aria-label="比べる動画"></div>
   <p class="private">動画はこの端末の外に出ません</p>
 </header>
@@ -36,12 +36,13 @@
       </div>
       <button type="button" class="quiet layers-open" popovertarget="layers">表示</button>
       <div class="layers" id="layers" popover role="group" aria-label="表示するもの"></div>
-      <button type="button" class="quiet" id="tune" title="インパクトの位置を直す" aria-pressed="false">ずれを直す</button>
+      <button type="button" class="quiet" id="tune" aria-pressed="false">ずれを直す</button>
     </div>
 
     <div class="models">
       <div class="shelf" id="shelf" role="group" aria-label="マイ見本" hidden></div>
       <p class="tip" id="tip" role="status"></p>
+      <p class="film" id="film"></p>
     </div>
 
     <div class="panes" id="panes"></div>

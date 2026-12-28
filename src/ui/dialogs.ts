@@ -25,7 +25,7 @@ export function reportDialog(blob: Blob, name: string): void {
   const file = new File([blob], name, { type: blob.type })
   const share = matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })
   const dialog = modal('レポート', [
-    el('img', { src: url, alt: 'お手本と自分の比較、6つの指標、改善ポイントをまとめたレポート', width: 1600, height: 900 }),
+    el('img', { src: url, alt: 'お手本と自分の比較、指標、改善ポイントをまとめたレポート', width: 1600, height: 900 }),
     el('div', { className: 'row' },
       el('a', { className: 'button primary', href: url, download: name }, 'PNGを保存'),
       share && el('button', { type: 'button', className: 'plain', onclick: () => navigator.share({ files: [file] }).catch(() => {}) }, '共有'),
@@ -48,7 +48,7 @@ export function retakeDialog(clip: FileClip, moment: string, onTake: (at: number
   const url = URL.createObjectURL(clip.file)
   const video = el('video', { src: url, controls: true, muted: true, playsInline: true, preload: 'auto' })
   video.onloadedmetadata = () => (video.currentTime = clip.at)
-  const slow = el('select', {}, ...[[1, '等速'], [2, '2倍スロー'], [4, '4倍スロー'], [8, '8倍スロー']].map(([value, label]) => el('option', { value }, String(label))))
+  const slow = el('select', {}, ...[1, 2, 4, 8, 12, 16, 20].map(value => el('option', { value }, value > 1 ? `${value}倍スロー` : '等速')))
   slow.value = String(clip.slow)
   const dialog = modal('解析する場所', [
     el('p', {}, `${moment}の近くで止めて、「ここを解析」を押してください。`),

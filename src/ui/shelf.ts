@@ -1,6 +1,8 @@
+import { shoulders } from '../core/landmarks.ts'
 import type { Model } from '../media/library.ts'
 import type { Side, Sport } from '../types.ts'
-import { drawPanel } from '../view/panel.ts'
+import { place } from '../view/body.ts'
+import { drawPanel, stand } from '../view/panel.ts'
 import { $, el, icon, press } from './dom.ts'
 
 /** What can be used, in one line: a phone has room for less. */
@@ -20,7 +22,7 @@ export function createShelf(act: Actions) {
   const chip = (id: number | null, ...content: (Node | string)[]) => el('button', { type: 'button', className: 'pick', onclick: () => act.onPick(id) }, ...content)
   const own = chip(null, '内蔵のお手本')
   let entries = new Map<number, ReturnType<typeof entry>>()
-  let kept: Model[] | undefined, last: number | null | undefined = null
+  let kept: Model[] | undefined, last: number | null | undefined = null, said: string | null | undefined
 
   /** Its elements stay as long as it is kept: the press that ends a change of its name may be on one of them. */
   function entry(model: Model) {
@@ -40,6 +42,9 @@ export function createShelf(act: Actions) {
 
   function say(text: string | null, bad = false) {
     tip.classList.toggle('bad', bad)
+    // A screen reader says it again whenever it is written.
+    if (text === said) return
+    said = text
     tip.replaceChildren(...(text === null ? tips() : [text]))
   }
   say(null)
@@ -75,8 +80,9 @@ export function createShelf(act: Actions) {
 export async function portrait(side: Side, sport: Sport): Promise<string> {
   const at = side.analysis.phases[sport.anchor], canvas = el('canvas', { width: 96, height: 96 }), ctx = canvas.getContext('2d')!
   await side.clip.load(at)
+  // Of a panel 240 high the 80 points around the chest, wherever it is by then.
+  const box = { x: 0, y: 0, w: 220, h: 240 }, chest = place(stand(box, side, at, sport), shoulders(side.track.frames[at]))
   ctx.scale(1.2, 1.2)
-  // Of a panel 240 high the 80 points around the chest.
-  drawPanel(ctx, { x: 24 * side.analysis.facing.dir - 70, y: -79, w: 220, h: 240 }, side, at, { picture: true, bones: false, tool: false, trace: false, headLine: false }, sport, true)
+  drawPanel(ctx, { ...box, x: 40 - chest.x, y: 36 - chest.y }, side, at, { picture: true, bones: false, tool: false, trace: false, headLine: false }, sport, true)
   return canvas.toDataURL('image/jpeg', 0.8)
 }

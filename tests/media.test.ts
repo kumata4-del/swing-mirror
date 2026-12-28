@@ -4,12 +4,13 @@ import { test } from 'node:test'
 import { around, follow, moments, place, room, same, thin, tiles, whereabouts, type Box } from '../src/media/pick.ts'
 import { album } from '../src/media/pictures.ts'
 import { batting } from '../src/sports/batting/index.ts'
-import type { Ctx, Frame, Track } from '../src/types.ts'
-import { atRate, dice, fixture, FIXTURES, stretched } from './helpers.ts'
+import { pitching } from '../src/sports/pitching/index.ts'
+import type { Ctx, Frame, Sport, Track } from '../src/types.ts'
+import { atRate, dice, fixture, FIXTURES, PITCHES, stretched } from './helpers.ts'
 
-/** A real swing as the model sees it 30 times a second, on a clock that starts at 0, `slow` times slower than life. */
-function swing(name: (typeof FIXTURES)[number], slow = 1, fps = 30): { who: Frame[]; contact: number } {
-  const { raw, truth } = fixture(name), zero = raw.frames[0].t, [a, b] = truth.contact
+/** A real swing or pitch as the model sees it 30 times a second, on a clock that starts at 0, `slow` times slower than life. */
+function swing(name: (typeof FIXTURES | typeof PITCHES)[number], slow = 1, fps = 30): { who: Frame[]; contact: number } {
+  const { raw, truth } = fixture(name), zero = raw.frames[0].t, [a, b] = truth.contact ?? truth.release
   const frames = atRate(stretched({ ...raw, frames: raw.frames.map(f => ({ ...f, t: f.t - zero })) }, slow), fps).frames as Frame[]
   return { who: frames, contact: ((raw.frames[a].t + raw.frames[b].t) / 2 - zero) * slow }
 }
@@ -49,6 +50,18 @@ test('one person keeps one list through gaps, double findings and other people',
   const mine = people.find(p => place(p[0]).x < 500)!
   assert.equal(mine.length, who.filter((_, i) => i % 7 !== 3).length)
   assert.ok(mine.every(f => place(f).x < 500))
+})
+
+test('whoever turns up near the place of somebody long out of sight is somebody else', () => {
+  const { who } = swing('left-chest-30fps', 1, 10), { tall } = place(who[0]), late = who.length - 3
+  // Two pictures without him are nothing. When the model loses him for good, the catcher behind him gets up.
+  const people = follow(who.map((f, i) => (i === 3 || i === 4 ? [] : i < 8 ? [f] : i < late ? [] : moved([f], 0.35 * tall, 0.1 * tall))))
+  assert.deepEqual(people.map(p => p.length), [6, 3])
+})
+
+test('a few pictures seconds apart still show one person, though nobody stands quite still', () => {
+  const { who } = swing('left-chest-30fps'), { tall } = place(who[0])
+  assert.equal(follow(Array.from({ length: 6 }, (_, i) => moved([{ ...who[0], t: 1.5 * i }], (i % 2) * 0.25 * tall, 0))).length, 1)
 })
 
 test('the finding at the expected place is taken, and nobody rather than somebody else', () => {
@@ -144,7 +157,7 @@ Object.assign(globalThis, {
 declare const film: { jpeg: string }
 const { MediaError, openVideo } = await import('../src/media/video.ts')
 
-function play(people: Frame[][], o: { at?: number; slow?: number; signal?: AbortSignal; onProgress?(): void } = {}, sport = batting) {
+function play(people: Frame[][], o: { at?: number; slow?: number; signal?: AbortSignal; onProgress?(): void } = {}, sport: Sport = batting) {
   const times = people.map((all, i) => all[0]?.t ?? i / 30), looked: number[] = [], asked: string[] = []
   const video = {
     width: 1300, height: 720, times,
@@ -168,7 +181,7 @@ function play(people: Frame[][], o: { at?: number; slow?: number; signal?: Abort
 
 for (const name of FIXTURES) {
   // From behind, the hidden hands hardly tell how fast they are, and slow motion has to show clearly.
-  for (const slow of name === 'right-back-24fps' ? [1, 2] : [1, 2, 4]) {
+  for (const slow of name === 'right-back-24fps' ? [1, 2] : [1, 2, 4, 16]) {
     test(`${name}: contact and speed are found in footage ${slow} times slower than life`, async () => {
       const { who, contact } = swing(name, slow), idle = moved(still(who), 640, 0)
       const { clip, film, asked } = play(who.map((f, i) => [idle[i], f]))
@@ -184,6 +197,35 @@ for (const name of FIXTURES) {
       close()
     })
   }
+}
+
+/** What a camera at a match sees: the batter runs off to `side` once he has finished, swinging his arms, and the catcher behind him gets up slowly, hands first. Half hidden, he is read a little differently in every picture. */
+function match(name: (typeof FIXTURES)[number], slow = 1): { people: Frame[][]; contact: number } {
+  const { who, contact } = swing(name, slow), { x, tall } = place(who[0]), end = contact + 0.45 * slow, side = name === 'left-chest-30fps' ? -1 : 1, roll = dice(5)
+  const last = who.filter(f => f.t <= end), stop = last.at(-1)!, run = Array.from({ length: Math.round(1.5 * slow * 30) }, (_, i) => {
+    const t = (i + 1) / 30 / slow, stride = 2 * Math.PI * 1.6 * t
+    return { ...stop, t: stop.t + (i + 1) / 30, p: stop.p.map((q, j) => {
+      const arm = j > 14 && j < 23, leg = j > 24, way = side * tall * (0.4 * t + 1.6 * t * t)
+      return { ...q, x: q.x + way + (arm ? 0.3 * tall * Math.sin(stride) : leg ? (j % 2 ? 1 : -1) * 0.2 * tall * Math.sin(stride) : 0) }
+    }) }
+  })
+  const batter = [...last, ...run]
+  const people = batter.map(f => {
+    const up = Math.min(1, Math.max(0, (f.t - contact) / slow)), size = 0.6 + 0.2 * up, jump = () => 0.12 * tall * (roll() - 0.5)
+    const [c] = moved([{ ...who[0], t: f.t }], 0, 0, size), at = place(c), dx = x - side * 0.62 * tall - at.x + jump(), dy = place(who[0]).y + 0.12 * tall - at.y + jump(), hands = [jump(), jump() - 0.15 * up * tall]
+    return [{ ...c, p: c.p.map((q, j) => ({ ...q, x: q.x + dx + (j > 14 && j < 23 ? hands[0] : 0), y: q.y + dy + (j > 14 && j < 23 ? hands[1] : 0) })) }, f]
+  })
+  return { people, contact }
+}
+
+for (const name of FIXTURES) for (const slow of [1, 8, 16]) {
+  test(`${name}: at a match, ${slow} times slower than life, the swing is found, not the run to first base nor the catcher`, async () => {
+    const { people, contact } = match(name, slow), [best] = moments(follow(people.filter((_, i) => i % 3 === 0)), batting.trace)
+    assert.ok(best.who.includes(people[0][1]) && (slow > 1 || Math.abs(best.t - contact) < 0.35), `best at ${best.t} for ${contact}`)
+    const { at, slow: found, track } = await play(people).clip, { facing } = batting.analyze(track)
+    assert.ok(found === slow && Math.abs(at - contact) < 0.1 * slow, `${at} x${found} for ${contact}`)
+    assert.equal(facing.lead, name === 'left-chest-30fps' ? 'right' : 'left')
+  })
 }
 
 test('an analysed video has in every frame what was found there, and a hidden hand beside its partner', async () => {
@@ -226,11 +268,45 @@ for (const name of FIXTURES) {
     // From second 1 on he lifts his hands from the hips by a third of his height.
     const slowly = film.map(f => ({ ...f, w: first.w, p: first.p.map((q, i) => (i > 14 && i < 23 ? { ...q, y: first.p[23].y - Math.min(1, Math.max(0, (f.t - 1) / 1.5)) * 0.35 * tall } : q)) }))
     const to = (list: Frame[], height: number, x: number) => { const k = height / tall, at = place(first); return moved(list, x - at.x * k, 400 - at.y * k, k) }
+    // From the hit on the camera follows the ball.
+    const pan = (list: Frame[]) => list.map(f => moved([f], -Math.max(0, f.t - contact - 3) * 260, 0)[0])
     const byHand = { at: contact + 3, slow: 1 }
     // The model does not see the smaller athlete before it looks closer, and the search on its own stops at the other one.
-    for (const [height, o] of [[450, {}], [450, byHand], [220, byHand]] as const) {
-      const batter = to(film, height, 950), other = to(slowly, 600, 350), { at, slow, track } = await play(batter.map((f, i) => [other[i], f]), o).clip
+    for (const [height, o, turns] of [[450, {}], [450, {}, true], [450, byHand], [220, byHand]] as const) {
+      const [batter, other] = [to(film, height, 950), to(slowly, 600, 350)].map(list => (turns ? pan(list) : list)), { at, slow, track } = await play(batter.map((f, i) => [other[i], f]), o).clip
       assert.ok(slow === 1 && Math.abs(at - contact - 3) < 0.15 && place(track.frames[0]).tall < 1.2 * height, `${height}: ${at} x${slow} for ${contact + 3}, ${place(track.frames[0]).tall} px`)
+    }
+  })
+}
+
+const soft = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v) }
+/** One hand goes up by so many standing heights. */
+const lift = (f: Frame, up: number): Frame => ({ ...f, p: f.p.map((q, i) => (i > 12 && i < 23 && i % 2 === 0 ? { ...q, y: q.y - up * place(f).tall * (i < 15 ? 0.5 : 1) } : q)) })
+
+for (const name of FIXTURES) {
+  test(`${name}: a hand at the helmet does not hide the swing, though the camera turns after the ball`, async () => {
+    const { who, contact } = swing(name), { tall } = place(who[0])
+    for (const side of [1, -1]) {
+      const film = padded(who, 7, 2).map(f => moved([lift(f, 0.5 * (soft((f.t - 1) / 0.4) - soft((f.t - 1.9) / 0.4)))], side * 1.4 * tall * Math.min(1.2, Math.max(0, f.t - 7 - contact)), 0))
+      const { at, slow } = await play(film).clip
+      assert.ok(slow === 1 && Math.abs(at - 7 - contact) < 0.15, `${at} x${slow} for ${7 + contact}`)
+    }
+  })
+}
+
+for (const name of PITCHES.slice(0, 2)) {
+  test(`${name}: neither a hand at the cap, nor somebody else who moves slowly, nor a stride half unseen hides the pitch`, async () => {
+    const { who, contact } = swing(name), { tall } = place(who[0])
+    const unseen = (from: number, to: number) => padded(who, 4, 2).map(f => (f.t > 4 + contact + from && f.t < 4 + contact + to ? [] : [f]))
+    const scenes: Record<string, [number, Frame[][]]> = {
+      cap: [4, padded(who, 4, 2).map(f => [lift(f, 0.4 * (soft((f.t - 1.5) / 0.4) - soft((f.t - 2.3) / 0.4)))])],
+      other: [25, padded(who, 25, 10).map(f => [f, ...moved([lift({ ...who[0], t: f.t }, 0.175 * (1 - Math.cos(f.t)))], 1.3 * tall, 0.1 * tall, 0.9)])],
+      stride: [4, unseen(-0.5, -0.15)],
+      release: [4, unseen(-0.4, 0)],
+    }
+    for (const [what, [before, people]] of Object.entries(scenes)) {
+      const { at, slow } = await play(people, {}, pitching).clip.catch((e: Error) => assert.fail(`${what}: ${e.message}`))
+      assert.ok(slow === 1 && Math.abs(at - before - contact) < 0.15, `${what}: ${at} x${slow} for ${before + contact}`)
     }
   })
 }

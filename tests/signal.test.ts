@@ -7,7 +7,7 @@ import type { RawFrame, RawTrack } from '../src/types.ts'
 import { FIXTURES, fixture } from './helpers.ts'
 
 // A drawn swing, so the right answer is known. The batter is 600 pixels tall.
-const swing = sample('ideal', 60, -1, 0.6)
+const swing = sample('plain', 60, -1, 0.6)
 const good = clean(swing)!
 const LEGS = [23, 25, 27, 29, 31], ARMS = [13, 15, 17, 19, 21]
 
@@ -37,6 +37,9 @@ test('without a person there is no track', () => {
   assert.equal(clean(broken(() => true, empty)), null)
   assert.equal(clean(broken(k => k % 5 > 1, empty)), null)
   assert.equal(clean(broken(() => true, f => { for (const q of f.p!) q.x = NaN })), null)
+  // All of it in one point has no size to measure in, neither in the picture nor in metres.
+  assert.equal(clean(broken(() => true, f => { for (const q of f.p!) q.x = q.y = 5 })), null)
+  assert.equal(clean(broken(() => true, f => { for (const q of f.w!) q.x = q.y = q.z = 0 })), null)
 })
 
 test('gaps are bridged and the frames stay', () => {
@@ -54,6 +57,14 @@ test('frames with the two sides swapped are put right', () => {
   assert.ok(off(broken(k => k === 20 || (k > 50 && k < 55), swap(LEGS))) < 1e-6)
   assert.ok(off(broken(k => k > 24 && k < 31, swap(ARMS))) < 1e-6)
   assert.ok(off(broken(k => k === 40, swap([...LEGS, ...ARMS, 11]))) < 1e-6)
+})
+
+test('the legs of a clip that ends in the follow-through keep their sides', () => {
+  const { raw } = fixture('pitch-right-chest-30fps'), frames = raw.frames.slice(0, 76), track = clean({ ...raw, frames })!
+  for (let k = 66; k < 76; k++) for (const i of [27, 28]) {
+    const [near, far] = [i, 55 - i].map(j => Math.hypot(track.frames[k].p[i].x - frames[k].p![j].x, track.frames[k].p[i].y - frames[k].p![j].y))
+    assert.ok(near < far, `${i} in frame ${k}: ${near}, ${far}`)
+  }
 })
 
 test('a jump of one landmark or to another person leaves no trace', () => {

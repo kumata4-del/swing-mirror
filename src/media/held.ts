@@ -1,12 +1,12 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { smooth, valueAt } from '../core/signal.ts'
-import type { Analysis, Frame, Held, Sport, Track } from '../types.ts'
+import type { Analysis, Frame, Held, Sport, Tool, Track } from '../types.ts'
 
 /** Small copies of the pictures of a track, about 144 pixels to a standing height: more costs time and finds nothing more. */
 export interface Shots { width: number; height: number; data: Uint8ClampedArray[] }
 
-/** The body around these lines, with half its thickness in standing heights. */
-const LIMBS = [[LM.leftShoulder, LM.leftElbow, 0.045], [LM.leftElbow, LM.leftWrist, 0.035], [LM.leftShoulder, LM.leftHip, 0.05], [LM.leftHip, LM.leftKnee, 0.07], [LM.leftKnee, LM.leftAnkle, 0.055]]
+/** The body around these lines, with half its thickness in standing heights. Trousers are wide, and their edges look like a bat. */
+const LIMBS = [[LM.leftShoulder, LM.leftElbow, 0.045], [LM.leftElbow, LM.leftWrist, 0.035], [LM.leftShoulder, LM.leftHip, 0.05], [LM.leftHip, LM.leftKnee, 0.09], [LM.leftKnee, LM.leftAnkle, 0.075]]
 /** Distance between two samples along the tool, in standing heights. */
 const STEP = 0.0125
 /** Pictures it takes to know what a place usually looks like. */
@@ -64,7 +64,7 @@ interface State { ox: number; oy: number; turn: number; length: number; score: n
  * Finds what both hands hold in every frame. It is something long that starts at the hands and is not there while the hands are elsewhere.
  * Every frame has many candidates, and the story that is cheapest over all frames picks one. Null when hardly any of them could be seen.
  */
-export async function findHeld(shots: Shots, track: Track, { phases, facing: { dir }, body: { scale } }: Analysis, sport: Sport, tick: () => Promise<void>): Promise<Held[] | null> {
+export async function findHeld(shots: Shots, track: Track, { phases, facing: { dir }, body: { scale } }: Analysis, sport: Sport & { tool: Tool }, tick: () => Promise<void>): Promise<Held[] | null> {
   const { width: w, height: h } = shots, data = [...shots.data], { frames } = track, { tool } = sport, count = frames.length, anchor = phases[sport.anchor]
   const zoom = w / track.width, tall = scale * zoom, t = frames.map(f => f.t - frames[anchor].t)
   const small = ({ x, y }: XY) => ({ x: x * zoom, y: y * zoom })
@@ -135,6 +135,7 @@ export async function findHeld(shots: Shots, track: Track, { phases, facing: { d
     return fresh
   }
 
+  const from = phases[sport.phases[0].id], to = phases[sport.phases[sport.phases.length - 1].id]
   const N = Math.floor(reach / STEP), first = Math.round(0.05 / STEP), pixel = STEP * tall
   const full = new Float32Array(N + 1), faint = new Float32Array(N + 1), plus = new Float32Array(N + 1)
   /** The best candidates in frame k. */
@@ -150,7 +151,7 @@ export async function findHeld(shots: Shots, track: Track, { phases, facing: { d
     }
     const see = (x: number, y: number) => (x >= 0 && y >= 0 && x < w && y < h ? news[y * w + x] : 0)
 
-    const all: State[] = []
+    const all: State[] = [], ground = Math.max(small(frames[k].p[LM.leftAnkle]).y, small(frames[k].p[LM.leftAnkle + 1]).y) - tool.above * tall
     for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
       const ox = 0.03 * i, oy = 0.03 * j, x = hands[k].x + ox * tall, y = hands[k].y + oy * tall
       if (i * i + j * j > 11) continue
@@ -169,6 +170,8 @@ export async function findHeld(shots: Shots, track: Track, { phases, facing: { d
           const half = n >> 1, s = (faint[half] + full[n] - full[half] - 0.7 * (plus[Math.min(N, n + 6)] - plus[n])) * STEP
           if (s > score) [score, length] = [s, n * STEP]
         }
+        // During the movement itself a camera from high up may see it down there, so there it counts like any other.
+        if (y + uy * length * tall > ground && (k < from || k > to)) score -= 1
         // Whole turns apart are different moments of the movement.
         for (const whole of [turn, turn + 360, turn + 720]) {
           const off = (whole - usual[k]) / 70
@@ -208,14 +211,33 @@ export async function findHeld(shots: Shots, track: Track, { phases, facing: { d
     return one
   })
 
-  const seen = sure.slice(phases[sport.phases[0].id], phases[sport.phases[sport.phases.length - 1].id] + 1)
+  const seen = sure.slice(from, to + 1)
   if (seen.filter(Boolean).length < seen.length / 3) return null
   // The candidates stand on a grid. At high frame rates that would show as a tremble.
   const [turn, length, ox, oy] = (['turn', 'length', 'ox', 'oy'] as const).map(key => smooth(t, picked.map(s => s[key]), 0.013))
-  return sure.map((sure, k) => {
+  const lines = frames.map((_, k) => {
     const a = (turn[k] * Math.PI) / 180, ux = -dir * Math.sin(a), uy = -Math.cos(a)
     const at = (along: number) => ({ x: (hands[k].x + (ox[k] + ux * along) * tall) / zoom, y: (hands[k].y + (oy[k] + uy * along) * tall) / zoom })
     // It starts where it passes the hands.
-    return { from: at(-ox[k] * ux - oy[k] * uy), tip: at(length[k]), sure }
+    return { from: at(-ox[k] * ux - oy[k] * uy), tip: at(length[k]) }
   })
+  const long = lines.map(l => dist(l.from, l.tip))
+  // A tool that turns through its full length does so gently. Longer for one frame alone, it runs on along the edge of something behind it.
+  for (let k = from; k <= to; k++) if (long[k] > Math.max(long[k - 1], long[k + 1]) + 0.08 * scale) sure[k] = false
+  // Before and after the movement the hands may hang or hide, and others come near: what is longer there than it ever was is one of them. Hands that part once it was lost from sight have let go: a batter may also finish with one.
+  const most = 1.05 * Math.max(...long.filter((_, k) => sure[k] && k >= from && k <= to))
+  const gone = (k: number) => sure.slice(to + 1, k).includes(false) && dist(frames[k].p[LM.leftWrist], frames[k].p[LM.leftWrist + 1]) > 0.08 * scale
+  // In front of the body it cannot be told from the edge of a helmet or a belt.
+  const hidden = (k: number) => {
+    const { from: a, tip: b } = lines[k], on = Array.from({ length: 20 }, (_, i) => small({ x: a.x + (i / 19) * (b.x - a.x), y: a.y + (i / 19) * (b.y - a.y) })).filter(q => bodies[k][Math.round(q.y) * w + Math.round(q.x)] === 2)
+    return k > to && on.length > 4
+  }
+  const own = sure.map((yes, k) => yes && ((k >= from && k <= to) || (long[k] <= most && !gone(k) && !hidden(k))))
+  // What shows up long after it was lost from sight is something else.
+  for (let k = to + 1, last = t[to]; k < count; k++) {
+    // Six frames of 30 a second are that long, however the times are rounded.
+    own[k] &&= t[k] - last < 0.199
+    if (own[k]) last = t[k]
+  }
+  return lines.map((l, k) => ({ ...l, sure: own[k] }))
 }

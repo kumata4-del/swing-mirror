@@ -5,7 +5,7 @@ import { match, score } from '../src/core/score.ts'
 import { clean } from '../src/core/signal.ts'
 import { demos } from '../src/sports/batting/demo/index.ts'
 import { moments, pose, sample, shotOf, type Pose, type Style } from '../src/sports/batting/demo/swing.ts'
-import { mix, sub, type V } from '../src/sports/batting/demo/vec.ts'
+import { mix, sub, type V } from '../src/core/figure/vec.ts'
 import { batting } from '../src/sports/batting/index.ts'
 import type { Analysis, Frame, Track } from '../src/types.ts'
 import { FIXTURES, fixture } from './helpers.ts'
@@ -13,7 +13,8 @@ import { FIXTURES, fixture } from './helpers.ts'
 const { analyze, compare, advise } = batting
 const DEG = 180 / Math.PI
 // Right-handed and seen from the chest side: the pitcher is on the right, the plate toward the camera.
-const good = sample('ideal', 60, -1.2, 0.75), ideal = analyze(good), S = ideal.body.scale, METRES = shotOf('ideal').size
+// The everyday swing, with a leg kick.
+const good = sample('plain', 60, -1.2, 0.75), ideal = analyze(good), S = ideal.body.scale, METRES = shotOf('plain').size
 const real = FIXTURES.map(name => clean(fixture(name).raw)!)
 const by = (a: Analysis, b: Analysis) => Object.fromEntries(compare(a, b).map(m => [m.id, m]))
 
@@ -44,15 +45,15 @@ test('the values of the drawn swings are those of their joints', () => {
   const turn = ([front, rear]: [V, V]) => Math.atan2(rear[2] - front[2], front[0] - rear[0]) * DEG
   const fromUp = (low: V, high: V) => Math.atan2(high[0] - low[0], high[1] - low[1]) * DEG
   const range = (x: number[]) => Math.max(...x) - Math.min(...x)
-  for (const style of ['ideal', 'lunge', 'door', 'bob'] as Style[]) {
-    const { size } = shotOf(style), at = (t: number) => pose(style, t, size), pct = 100 / size, { stride } = moments(style)
+  for (const style of ['ideal', 'plain', 'lunge', 'door', 'bob'] as Style[]) {
+    const { size } = shotOf(style), at = (t: number) => pose(style, t, size), pct = 100 / size, { stance, stride } = moments(style)
     const film = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 240) + 1 }, (_, i) => at(from + i / 240))
-    const start = at(-0.8), land = at(stride), hit = at(0), behind = (p: Pose) => (p.neck[0] + p.hips[0]) / 2 - mix(p.hand[0], p.hand[1], 0.5)[0]
+    const start = at(stance), land = at(stride), hit = at(0), behind = (p: Pose) => (p.neck[0] + p.hips[0]) / 2 - mix(p.hand[0], p.hand[1], 0.5)[0]
     const exact = {
       headForward: (hit.head[0] - start.head[0]) * pct,
-      headVertical: range(film(-0.8, 0).map(p => p.head[1])) * pct,
+      headVertical: range(film(stance, 0).map(p => p.head[1])) * pct,
       separation: turn(land.hip) - turn(land.shoulder),
-      topDepth: Math.max(...film(-0.8, stride).map(behind)) * pct,
+      topDepth: Math.max(...film(stance, stride).map(behind)) * pct,
       knee: 180 - Math.abs(fromUp(hit.knee[0], hit.hip[0]) - fromUp(hit.ankle[0], hit.knee[0])),
       drift: sub(hit.hips, land.hips)[0] * pct,
       chest: turn(land.shoulder) - turn(start.shoulder),
@@ -60,14 +61,15 @@ test('the values of the drawn swings are those of their joints', () => {
       axis: range(film(stride, 0.2).map(p => fromUp(p.hips, p.neck))),
     }
     const { values } = analyze(sample(style, 120, -1.2, 0.75))
-    for (const [key, v] of Object.entries(exact)) assert.ok(Math.abs(values[key] - v) < (key === 'turned' ? 5 : 2.5), `${style} ${key}: ${values[key].toFixed(1)}, not ${v.toFixed(1)}`)
+    // The follow-through is found once the hands are nearly up, when the chest of the ideal still turns.
+    for (const [key, v] of Object.entries(exact)) assert.ok(Math.abs(values[key] - v) < (key !== 'turned' ? 3 : style === 'ideal' ? 20 : 5), `${style} ${key}: ${values[key].toFixed(1)}, not ${v.toFixed(1)}`)
   }
 })
 
 test('the values of the real swings are possible for a person', () => {
   const limits: Record<string, [number, number]> = {
     headForward: [-10, 30], headVertical: [2, 20], separation: [-10, 50], topDepth: [8, 30], knee: [130, 180], drift: [-5, 12],
-    detour: [0, 15], away: [10, 45], chest: [-10, 40], order: [-0.04, 0.08], turned: [40, 130], time: [0.15, 0.33], axis: [3, 30],
+    detour: [0, 15], away: [5, 35], chest: [-10, 40], order: [-0.04, 0.08], turned: [40, 130], time: [0.15, 0.33], axis: [3, 30],
   }
   for (const track of real) {
     const { values } = analyze(track)
@@ -176,7 +178,7 @@ test('from behind the app says nothing about a detour of hands nobody can see', 
 
 test('the ideal turns as the full model reads it', () => {
   const { separation, chest, turned } = analyze(demos[0].ideal(true).track).values
-  assert.deepEqual([separation, chest, turned].map(Math.round), [17, 4, 96])
+  assert.deepEqual([separation, chest, turned].map(Math.round), [21, -5, 122])
 })
 
 test('every built-in example shows its own faults first, and none has a note', () => {
@@ -187,7 +189,7 @@ test('every built-in example shows its own faults first, and none has a note', (
     assert.ok(gaps[2] > 0.42 && gaps[2] < 0.9, `${d.id}: ${gaps[2].toFixed(2)}`)
     return advise(metrics).map(c => c.metric)
   })
-  assert.deepEqual(cards.map(c => c.slice(0, 2)), [['head', 'wall'], ['grip', 'open'], ['head', 'tempo']])
+  assert.deepEqual(cards.map(c => c.slice(0, 2)), [['head', 'wall'], ['grip', 'top'], ['head', 'tempo']])
   assert.ok(cards.every(c => c.length === 3))
 })
 

@@ -1,7 +1,7 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { COLOR, FONT } from '../theme.ts'
 import type { Ctx, Frame, Side, Sport } from '../types.ts'
-import { dots, frameOf, headLine, headRing, line, picture, place, silhouette, skeleton, stage, stroke, tall, tool, trace, type Box, type Layers, type Shot } from './body.ts'
+import { dots, frameOf, headLine, headRing, lastPhase, line, picture, place, silhouette, skeleton, stage, stroke, sweep, tall, tool, trace, word, type Box, type Layers, type Shot } from './body.ts'
 
 /** Size of a label, its distance to its neighbours and the edge, and to the bodies. */
 const LABEL = { w: 68, h: 38, gap: 4, clear: 12 }
@@ -36,11 +36,44 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
   const shares: [Shot, number][] = [[a, Math.min(1, 2 - 2 * o.mix)], [b, Math.min(1, 2 * o.mix)]]
   const both = Math.min(shares[0][1], shares[1][1])
   stage(ctx, box)
-  if (o.layers.picture) pictures(ctx, box, a, b, o.mix)
+  const solid = o.layers.picture && shares.some(([s]) => s.side.clip.solid)
+  if (solid) bodies(ctx, shares, o.mix)
+  else if (o.layers.picture) pictures(ctx, box, a, b, o.mix)
+  // Flat shapes would hide the relief of a solid body.
+  if (!solid) shapes(ctx, shares, both, o.layers.picture ? 0.35 : 0.75)
 
+  ctx.globalAlpha = 1
+  if (o.layers.headLine) headLine(ctx, box, place(a, head(frameOf(a))))
+  for (const [s, share] of shares) {
+    ctx.globalAlpha = share
+    if (o.layers.bones) skeleton(ctx, s)
+    else if (o.layers.headLine) headRing(ctx, s)
+    trace(ctx, s, sport, o.layers)
+  }
+  const held = (draw: (s: Shot) => void) => {
+    if (o.layers.tool) for (const [s, share] of shares) if (share) {
+      ctx.globalAlpha = share
+      draw(s)
+    }
+  }
+  held(s => sweep(ctx, s, sport))
+  ctx.globalAlpha = both
+  // The boxes hide the paths, but not what is held, or it would be gone when it lies level. No line runs over a text.
+  const { boxes, write } = labels(ctx, box, a, b, sport)
+  // Nor does a word leave the picture.
+  for (const [x, y] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) boxes.push({ ...box, x: box.x + x * box.w, y: box.y + y * box.h })
+  held(s => tool(ctx, s, COLOR[s.side.role], boxes))
+  write()
+  ctx.globalAlpha = 1
+  note(ctx, box)
+  ctx.restore()
+}
+
+/** Both bodies as flat shapes in their colours. */
+function shapes(ctx: Ctx, shares: [Shot, number][], both: number, strength: number) {
   const fill = (color: string, share: number) => {
     ctx.fillStyle = color
-    ctx.globalAlpha = share * (o.layers.picture ? 0.35 : 0.75)
+    ctx.globalAlpha = share * strength
     ctx.fill()
   }
   for (const [s, share] of shares) {
@@ -49,61 +82,61 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
   }
   ctx.save()
   ctx.clip()
-  silhouette(ctx, a)
+  silhouette(ctx, shares[0][0])
   // Over teal and orange together this comes out as a plain light grey.
   fill('#b9cbdd', both)
-  ctx.restore()
-
-  ctx.globalAlpha = 1
-  if (o.layers.headLine) headLine(ctx, box, place(a, head(frameOf(a))))
-  for (const [s, share] of shares) {
-    ctx.globalAlpha = share
-    if (o.layers.bones) skeleton(ctx, s)
-    else if (o.layers.headLine) headRing(ctx, s)
-    if (o.layers.trace) trace(ctx, s, sport, o.layers)
-  }
-  ctx.globalAlpha = both
-  labels(ctx, box, a, b, sport)
-  // Over the labels, or they would hide it when it lies level.
-  if (o.layers.tool) for (const [s, share] of shares) {
-    ctx.globalAlpha = share
-    tool(ctx, s, sport, COLOR[s.side.role])
-  }
-  ctx.globalAlpha = 1
-  note(ctx, box)
   ctx.restore()
 }
 
 let spare: HTMLCanvasElement | undefined
 
-/** Mixes both pictures. The athlete's is finished on a second canvas first: a figure drawn from many shapes cannot be blended shape by shape. */
-function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
+/** Lays a picture over the others as one: a figure drawn from many shapes cannot be blended shape by shape. */
+function lay(ctx: Ctx, share: number, paint: (second: Ctx) => void) {
   const { canvas } = ctx, { width, height } = canvas
   // The canvas for Node cannot be cloned, only constructed.
   spare ??= (canvas.cloneNode?.() ?? Reflect.construct(canvas.constructor, [width, height])) as HTMLCanvasElement
   if (spare.width !== width || spare.height !== height) Object.assign(spare, { width, height })
   const second = spare.getContext('2d')!
+  second.resetTransform()
+  second.clearRect(0, 0, width, height)
+  second.save()
   second.setTransform(ctx.getTransform())
-  stage(second, box)
-  picture(ctx, ideal, true)
-  picture(second, self, true)
+  paint(second)
   second.restore()
   ctx.save()
   ctx.resetTransform()
-  ctx.globalAlpha = mix
+  ctx.globalAlpha = share
   ctx.drawImage(spare, 0, 0)
   ctx.restore()
 }
 
+/** Mixes both pictures. */
+function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
+  picture(ctx, ideal, 'figure')
+  lay(ctx, mix, second => {
+    stage(second, box)
+    picture(second, self, 'figure')
+    second.restore()
+  })
+}
+
+/** A solid body lies over the video of the other one, or with the other body in one studio, and lets them shine through. */
+function bodies(ctx: Ctx, shares: [Shot, number][], mix: number) {
+  const [under, over] = shares[0][0].side.clip.solid && !shares[1][0].side.clip.solid ? [shares[1], shares[0]] : shares
+  // What the room holds of a body, its shadow and the streak of its ball, has to be that of the one that shows more.
+  if (under[0].side.clip.solid) picture(ctx, (over[1] > under[1] ? over : under)[0], 'room')
+  for (const [s, share] of [under, [over[0], over[0].side.role === 'ideal' ? 1 - mix : mix]] as const) if (share) lay(ctx, share, second => picture(second, s, 'figure'))
+}
+
 /** All frames from the first phase to the last. */
-const swing = ({ track, analysis: { phases } }: Side, sport: Sport) =>
-  track.frames.slice(phases[sport.phases[0].id], phases[sport.phases[sport.phases.length - 1].id] + 1)
+const movement = ({ track, analysis: { phases } }: Side, sport: Sport) =>
+  track.frames.slice(phases[sport.phases[0].id], phases[lastPhase(sport)] + 1)
 
 /** How far the body gets to the left and right of the hips during the swing, in standing heights, on request with what the hands hold. */
 function reach(side: Side, sport: Sport, all = false): [number, number] {
   const { scale } = side.analysis.body
   let left = 0, right = 0
-  for (const f of swing(side, sport)) {
+  for (const f of movement(side, sport)) {
     const { x } = hips(f)
     for (const p of all && f.held ? [...f.p, f.held.tip] : f.p) {
       left = Math.min(left, p.x - x)
@@ -125,7 +158,7 @@ function note(ctx: Ctx, box: Box) {
   ctx.fillText(text, middle, foot - 7)
 }
 
-/** Says how far the athlete's head, chest, traced point and front knee are from the ideal's, in percent of the standing height. */
+/** Boxes that say how far the athlete's head, chest, traced point and front knee are from the ideal's, in percent of the standing height. Returns them and what writes their texts. */
 function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
   // Every label has one place for the whole swing: beside both bodies, as high as its point is on average.
   const ends = [ideal, self].map(s => reach(s.side, sport).map(r => s.x + r * tall(s)))
@@ -135,9 +168,9 @@ function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
   const { dir } = ideal.side.analysis.facing
   const knee = (f: Frame, s: Side) => f.p[s.analysis.facing.lead === 'left' ? LM.leftKnee : LM.rightKnee]
   const behind: [string, (f: Frame, s: Side) => XY][] = [['頭', head], ['胸', shoulders]]
-  const front: typeof behind = [[sport.traceLabel.replace(/の?軌道$/, ''), f => sport.trace(f)], ['前ひざ', knee]]
-  const moves = swing(self.side, sport)
-  const alpha = ctx.globalAlpha
+  const front: typeof behind = [[sport.traceLabel.replace(/の?軌道$/, ''), (f, s) => sport.trace(f, s.analysis.facing)], ['前ひざ', knee]]
+  const moves = movement(self.side, sport)
+  const alpha = ctx.globalAlpha, boxes: Box[] = [], texts: (() => void)[] = []
   for (const [column, points] of dir > 0 ? [[left, behind], [right, front]] as const : [[left, front], [right, behind]] as const) {
     const onRight = column === right
     let free = box.y + LABEL.gap
@@ -155,21 +188,25 @@ function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
       line(ctx, [{ x: onRight ? column : column + LABEL.w, y: y + LABEL.h / 2 }, to])
       stroke(ctx, 1, COLOR.text)
       dots(ctx, [to], 2.5, COLOR.text)
+      // Closed as soon as its text can be read, so that no path shines through between the letters.
+      ctx.globalAlpha = Math.min(1, 8 * alpha * strength)
       ctx.fillStyle = COLOR.bg
       ctx.fillRect(column, y, LABEL.w, LABEL.h)
-      ctx.fillStyle = COLOR.text
-      ctx.textAlign = 'left'
       const write = (font: string, text: string, x: number, base: number) => {
         ctx.font = font
         const { width } = ctx.measureText(text)
-        ctx.fillText(text, onRight ? column + 5 + x : column + LABEL.w - 5 - x - width, y + base)
+        word(ctx, text, onRight ? column + 5 + x : column + LABEL.w - 5 - x - width, y + base, 'left', font)
         return x + width + 3
       }
-      write(`400 12px ${FONT}`, name, 0, 14)
-      const digits: [string, string] = [`600 19px ${FONT}`, `${Math.round(gap)}%`], word: [string, string] = [`700 12px ${FONT}`, way]
-      const [first, second] = onRight ? [digits, word] : [word, digits]
-      write(...second, write(...first, 0, 32), 32)
+      const digits: [string, string] = [`600 19px ${FONT}`, `${Math.round(gap)}%`], side: [string, string] = [`700 12px ${FONT}`, way]
+      const [first, second] = onRight ? [digits, side] : [side, digits]
+      if (alpha * strength) boxes.push({ x: column, y, w: LABEL.w, h: LABEL.h })
+      texts.push(() => {
+        ctx.globalAlpha = alpha * strength
+        write(`400 12px ${FONT}`, name, 0, 14)
+        write(...second, write(...first, 0, 32), 32)
+      })
     }
   }
-  ctx.globalAlpha = alpha
+  return { boxes, write: () => texts.forEach(write => write()) }
 }

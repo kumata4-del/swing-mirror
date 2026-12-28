@@ -59,6 +59,6 @@ export function renderResults(root: HTMLElement, sport: Sport, sides: Sides, met
     el('h2', {}, `${metrics.length}つの指標`),
     el('p', { className: 'legend', 'aria-hidden': 'true' }, el('span', { className: 'ideal' }, sides.ideal.name), el('span', { className: 'self' }, sides.self.name), el('span', {}, '差')),
     el('ul', { className: 'metrics' }, ...metrics.map(m => row(m, sides, onJump))),
-    el('p', { className: 'fine' }, `長さの%は、身長を100とした割合です。お手本を上回っている指標は100点になります。${depth.join('、')}は、1台のカメラから奥行きを推定するため、ほかより誤差が大きくなります。`),
+    el('p', { className: 'fine' }, `長さの%は、身長を100とした割合です。お手本を上回っている指標は100点になります。${depth.length ? `${depth.join('、')}は、1台のカメラから奥行きを推定するため、ほかより誤差が大きくなります。` : ''}`),
   )
 }

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja" data-sport="pitching">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; img-src 'self' blob: data:; media-src blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FormMirror お手本と比べて直すピッチング</title>
+<meta name="description" content="お手本と自分の投球動画をリリースでそろえて比べ、直すところを3つ教えます。動画は端末の外に出ません。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FormMirror">
+<meta property="og:title" content="FormMirror お手本と比べて直すピッチング">
+<meta property="og:description" content="お手本と自分の投球動画をリリースでそろえて比べ、直すところを3つ教えます。動画は端末の外に出ません。">
+<meta property="og:url" content="https://kumata4-del.github.io/swing-mirror/pitching.html">
+<meta property="og:image" content="https://kumata4-del.github.io/swing-mirror/card-pitching.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d1117">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <script type="module" crossorigin src="./assets/index-BruU6Du4.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-yTyF4vQ4.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M5 5h2.5v14H5zM19 5v14L9 12z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M16.5 5H19v14h-2.5zM5 5v14l10-7z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M7 6h9V3l5 4.5-5 4.5V9H7v4H4V9a3 3 0 0 1 3-3zm10 12H8v3l-5-4.5L8 12v3h9v-4h3v4a3 3 0 0 1-3 3z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M10.7 4h2.6v6.7H20v2.6h-6.7V20h-2.6v-6.7H4v-2.6h6.7z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.6 5 12 10.4 17.4 5 19 6.6 13.6 12l5.4 5.4-1.6 1.6-5.4-5.4L6.6 19 5 17.4l5.4-5.4L5 6.6z"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M11 3h2v18h-2zM9 6v12H2zm6 0v12h7zm2 5.6L18.9 16H17z"/></symbol>
+</svg>
+
+<header class="top">
+  <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ideal" d="M10.5 3v18H2z"/><path class="self" d="M13.5 3v18H22z"/></svg><span>FormMirror</span></h1>
+  <div class="seg" id="sport" role="group" aria-label="競技"></div>
+  <div class="tabs" id="sets" role="group" aria-label="比べる動画"></div>
+  <p class="private">動画はこの端末の外に出ません</p>
+</header>
+
+<main>
+  <section class="stage" aria-label="映像の比較">
+    <div class="bar">
+      <div class="seg" id="view" role="group" aria-label="見方">
+        <button type="button" data-view="side">並べる</button>
+        <button type="button" data-view="overlay">重ねる</button>
+      </div>
+      <button type="button" class="quiet layers-open" popovertarget="layers">表示</button>
+      <div class="layers" id="layers" popover role="group" aria-label="表示するもの"></div>
+      <button type="button" class="quiet" id="tune" aria-pressed="false">ずれを直す</button>
+    </div>
+
+    <div class="models">
+      <div class="shelf" id="shelf" role="group" aria-label="マイ見本" hidden></div>
+      <p class="tip" id="tip" role="status"></p>
+      <p class="film" id="film"></p>
+    </div>
+
+    <div class="panes" id="panes"></div>
+
+    <div class="deck">
+      <div class="phases" id="phases" role="group" aria-label="局面へ移動"></div>
+      <div class="time" id="time">
+        <canvas aria-hidden="true"></canvas>
+        <input type="range" id="seek" step="0.01" aria-label="再生位置">
+      </div>
+      <div class="drive">
+        <div class="steps">
+          <button type="button" id="back" aria-label="1コマ戻す" title="1コマ戻す（←）"><svg><use href="#i-back"/></svg></button>
+          <button type="button" id="play" aria-label="再生" title="再生と一時停止（スペース）"><svg><use href="#i-play"/></svg></button>
+          <button type="button" id="next" aria-label="1コマ進める" title="1コマ進める（→）"><svg><use href="#i-next"/></svg></button>
+          <button type="button" id="loop" aria-label="くり返し" title="くり返し" aria-pressed="true"><svg><use href="#i-loop"/></svg></button>
+        </div>
+        <div class="seg num" id="speed" role="group" aria-label="再生速度"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="result" id="result" aria-label="比較の結果"></section>
+</main>
+
+<footer>
+  <p>動画も解析の結果も、この端末の中だけで扱います。</p>
+  <a href="./licenses.txt">ライセンス</a>
+</footer>
+
+<noscript>JavaScript を有効にしてください。</noscript>
+</body>
+</html>

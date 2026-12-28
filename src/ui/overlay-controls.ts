@@ -3,10 +3,11 @@ import type { Layers, OverlayOptions } from '../view/overlay.ts'
 import { el } from './dom.ts'
 
 export function layerControls(options: OverlayOptions, sport: Sport, onChange: () => void): HTMLElement[] {
-  const layers: [keyof Layers, string][] = [['picture', '映像'], ['bones', '骨格'], ['tool', sport.tool.label], ['trace', sport.traceLabel], ['headLine', '頭の基準線']]
-  return layers.map(([key, label]) => {
-    const box = el('input', { type: 'checkbox', checked: options.layers[key], onchange: () => { options.layers[key] = box.checked; onChange() } })
-    return el('label', {}, box, label)
+  const { tool, joint } = sport
+  const layers: [keyof Layers, string | undefined][] = [['picture', '映像'], ['bones', '骨格'], ['tool', tool?.label], ['trace', sport.traceLabel], ['joint', joint?.label], ['level', joint?.level.label], ['headLine', '頭の基準線']]
+  return layers.filter(([, label]) => label).map(([key, label]) => {
+    const box = el('input', { type: 'checkbox', checked: !!options.layers[key], onchange: () => { options.layers[key] = box.checked; onChange() } })
+    return el('label', {}, box, label!)
   })
 }
 

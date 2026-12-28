@@ -1,4 +1,4 @@
-SwingMirror で使っているソフトウェアと書体
+このアプリで使っているソフトウェアと書体
 
 ==============================================================================
 MediaPipe Tasks Vision 0.10.35 / Pose Landmarker (full)
@@ -484,6 +484,14 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
+
+==============================================================================
+デモの選手の立体（MakeHuman の人体と関節の重みから作り直したもの）
+https://github.com/makehumancommunity/makehuman  CC0 1.0 Universal（権利放棄）
+==============================================================================
+
+使ったのは、CC0 で公開されている形のデータだけです。MakeHuman のプログラムは含みません。
+https://creativecommons.org/publicdomain/zero/1.0/
 
 ==============================================================================
 IBM Plex Sans JP（使う文字だけに絞ったもの）

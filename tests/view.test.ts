@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas'
 import { hips, LM, mean, mirror, type XY } from '../src/core/landmarks.ts'
+import { batting } from '../src/sports/batting/index.ts'
 import type { Advice, Clip, Ctx, Frame, Metric, Side, Sport } from '../src/types.ts'
 import { drawOverlay, type OverlayOptions } from '../src/view/overlay.ts'
 import { drawPanel } from '../src/view/panel.ts'
@@ -98,7 +99,7 @@ test('very different clips stand equally tall on the same ground point of a pane
     for (const s of spots) {
       near(s.x, spots[0].x)
       near(s.y, h * 0.92)
-      near(s.tall, Math.min(0.57 * h, w / 1.55))
+      near(s.tall, Math.min((0.7125 / 1.32) * h, w / 1.55))
     }
     assert.ok(spots[0].x < w / 2 && spots[0].x > w * 0.35)
   }
@@ -284,6 +285,45 @@ test('each picture is mixed as a whole, however many shapes it is made of', () =
   }
 })
 
+test('a solid body lies over the video of the other one, shows its relief and lets the video shine through', () => {
+  const ctx = createCanvas(480, 480).getContext('2d'), box = { x: 0, y: 0, w: 480, h: 480 }, see = { ...plain, layers: { ...layers, bones: false, trace: false, tool: false, headLine: false } }
+  /** A video fills its whole picture. A body is lighter on its left half, and there is nothing beside it. */
+  const video = (role: Side['role']) => { const s = side(role, { size: 300, x: 450, y: 900 }); s.clip.draw = c => { c.fillStyle = '#808080'; c.fillRect(0, 0, 900, 1200) }; return s }
+  const body = (role: Side['role']) => {
+    const s = side(role, { size: 300, x: 450, y: 900 })
+    s.clip.solid = true
+    s.clip.draw = (c, _, only) => {
+      assert.ok(only)
+      if (only === 'room') { c.fillStyle = role === 'ideal' ? '#303030' : '#202020'; c.fillRect(0, 0, 900, 1200); return }
+      for (const [x, color] of [[350, '#ffffff'], [450, '#606060']] as const) { c.fillStyle = color; c.fillRect(x, 0, 100, 1200) }
+    }
+    return s
+  }
+  const at = (a: Side, b: Side, mix: number) => {
+    drawOverlay(ctx as unknown as Ctx, box, a, b, 20, 20, { ...see, mix }, sport)
+    const { data } = ctx.getImageData(0, 4, 480, 1), grey = (x: number) => data[4 * x] + data[4 * x + 1] + data[4 * x + 2]
+    // Beside the body, on its light half, on its dark one.
+    return [60, 200, 280].map(grey)
+  }
+  for (const [a, b, solid] of [[body('ideal'), video('self'), 0], [video('ideal'), body('self'), 1]] as const) {
+    const [beside, light, dark] = at(a, b, 0.5)
+    near(beside, 3 * 128, 3)
+    assert.ok(light > beside + 60 && light > dark + 100, `${light}, ${dark}`)
+    // The body alone and the video alone at the two ends.
+    const [none, , relief] = at(a, b, solid), [all, same] = at(a, b, 1 - solid)
+    assert.ok(none < 120 && relief < dark, `${none}, ${relief}`)
+    near(all, 3 * 128, 3)
+    near(same, all, 1)
+  }
+  // Two bodies stand in the studio of the one that shows more, and none of them takes on a colour.
+  for (const mix of [0, 0.4, 0.5, 0.6, 1]) {
+    const [beside, light] = at(body('ideal'), body('self'), mix)
+    near(beside, 3 * (mix > 0.5 ? 0x20 : 0x30), 1)
+    // Between the ends and the middle both bodies are a little transparent.
+    near(light, 3 * 255, mix % 0.5 ? 60 : 1)
+  }
+})
+
 test('gap labels stay in the box, clear of each other and of both bodies, and never move during the whole swing', () => {
   for (const [w, h] of [...SIZES, [390, 524], [604, 288]]) {
     for (const lunge of [0.12, -0.1]) for (const flip of [false, true]) {
@@ -307,6 +347,52 @@ test('gap labels stay in the box, clear of each other and of both bodies, and ne
         if (i < phases.back) assert.deepEqual(texts, [])
         if (i === phases.end) assert.deepEqual(texts.sort(), lunge > 0 ? ['12%', '12%', '12%', 'グリップ', '前', '前', '前', '胸', '頭'] : ['10%', '10%', '10%', 'グリップ', '後ろ', '後ろ', '後ろ', '胸', '頭'])
       }
+    }
+  }
+})
+
+test('no line runs over the text of a gap label: the paths of the bats end at its box, and a bat passes behind the letters', () => {
+  // The canvas on a phone, on one held sideways, and on a computer.
+  const PAGE = [[390, 380], [580, 206], [960, 520]].map(([w, h]) => ({ x: 0, y: 0, w, h }))
+  let texts = 0
+  for (const demo of batting.demos) {
+    const [ideal, self] = (['ideal', 'self'] as const).map((role): Side => { const clip = demo[role](); return { role, name: '', clip, flip: false, track: clip.track, analysis: batting.analyze(clip.track) } })
+    const at = self.analysis.phases, moments = batting.phases.map(p => at[p.id]), late = ideal.analysis.phases[batting.anchor] - at[batting.anchor]
+    for (const box of PAGE) for (let i = at.load; i < self.track.frames.length; i++) for (const mix of moments.includes(i) ? [0.1, 0.5, 0.9] : [0.5]) {
+      const [bare, full] = [false, true].map(tool => {
+        const canvas = createCanvas(box.w, box.h).getContext('2d'), { ctx, written } = notebook(canvas)
+        drawOverlay(ctx, box, ideal, self, Math.min(ideal.track.frames.length - 1, i + late), i, { ...plain, mix, layers: { picture: false, bones: false, tool, trace: false, headLine: false } }, batting)
+        return { written: written.slice(0, -1), data: canvas.getImageData(0, 0, box.w, box.h).data }
+      })
+      for (const { text, x, y, w, h } of bare.written) {
+        const spots: number[] = []
+        for (let row = Math.floor(y); row <= y + h; row++) for (let col = Math.floor(x); col <= x + w; col++) spots.push(4 * (row * box.w + col))
+        // Nobody can read it yet.
+        if (Math.max(...spots.map(p => bare.data[p])) < 45) continue
+        texts++
+        // At none of these moments a bat lies over a label, so there nothing changes around the letters either.
+        for (const p of moments.includes(i) ? spots : spots.filter(p => bare.data[p] > 220)) {
+          assert.ok([0, 1, 2].every(c => Math.abs(bare.data[p + c] - full.data[p + c]) < 8), `${demo.id}, ${text} at frame ${i} of ${box.w}×${box.h}, mix ${mix}`)
+        }
+      }
+    }
+  }
+  assert.ok(texts > 1000, `${texts}`)
+})
+
+test('the word at a bat that was not seen keeps clear of the gap labels, of the edge and of the other word', () => {
+  for (const demo of batting.demos) {
+    const [ideal, self] = (['ideal', 'self'] as const).map((role): Side => {
+      const clip = demo[role](), track = { ...clip.track, frames: clip.track.frames.map(f => ({ ...f, held: { ...f.held!, sure: false } })) }
+      return { role, name: '', clip, flip: false, track, analysis: batting.analyze(clip.track) }
+    })
+    const hit = self.analysis.phases[batting.anchor], late = ideal.analysis.phases[batting.anchor] - hit
+    for (const [w, h, by] of [[390, 380, {}], [580, 206, {}], [580, 206, { dy: -10, zoom: 1.25 }], [960, 520, {}]] as const) for (let i = hit - 25; i < self.track.frames.length; i++) {
+      const { ctx, written } = notebook(createCanvas(w, h).getContext('2d'))
+      drawOverlay(ctx, { x: 0, y: 0, w, h }, ideal, self, Math.min(ideal.track.frames.length - 1, i + late), i, { ...plain, ...by, layers: { picture: false, bones: false, tool: true, trace: false, headLine: false } }, batting)
+      const said = written.filter(t => t.text === '推定')
+      assert.ok(said.length === 2 && said.every(t => t.x >= 0 && t.y >= 0 && t.x + t.w <= w && t.y + t.h <= h), `${demo.id} at frame ${i} of ${w}×${h}: ${JSON.stringify(said)}`)
+      for (const a of said) for (const b of written) assert.ok(a === b || apart(a, b), `${demo.id}, ${b.text} at frame ${i} of ${w}×${h}`)
     }
   }
 })
@@ -338,7 +424,7 @@ const LONG: Advice = {
 
 test('the report is a full 1600 by 900 sheet with every text inside it and clear of the others', async () => {
   for (const count of [0, 1, 2, 3]) {
-    for (const [name, who] of [['', 'お手本'], ['a.mp4', '大谷選手'], ['長い名前の動画'.repeat(30) + '🏏.mov', 'ウラディーミル・ゲレーロ・ジュニア選手']]) {
+    for (const [name, who] of [['', 'お手本'], ['a.mp4', '見本A'], ['長い名前の動画'.repeat(30) + '🏏.mov', 'テスト・ナガイナマエノ・ミホンエー選手']]) {
       const canvas = createCanvas(1, 1)
       let book!: ReturnType<typeof notebook>
       const paper = {
