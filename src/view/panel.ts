@@ -4,7 +4,7 @@ import type { Ctx, Side, Sport } from '../types.ts'
 import { headLine, headRing, picture, place, skeleton, stage, tool, trace, type Box, type Layers, type Shot } from './body.ts'
 
 /** What somebody needs who holds something long. */
-const ROOM = { behind: 0.6, ahead: 0.95, above: 1.25 }
+const ROOM = { behind: 0.6, ahead: 0.95, above: 1.32 }
 
 /** The same standing height and the same ground point in every box of this size, whatever the footage. */
 export function stand(box: Box, side: Side, i: number, sport: Sport): Shot {

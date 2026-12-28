@@ -38,7 +38,7 @@ function speed(track: Track, origin: Analysis['body']['origin'], { facing, set, 
 }
 
 /** What limits this footage. The two that matter most. */
-function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values'], { blurred, few }: { blurred: boolean; few: boolean }, { scale, origin }: Analysis['body']): string[] {
+function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values'], { blurred, few, turned }: { blurred: boolean; few: boolean; turned: boolean }, { scale, origin }: Analysis['body']): string[] {
   const { frames } = track, ground = origin.slice(pitch.lift, pitch.release + 1).map(o => o.x), strange = stride < 30 && aside < 30
   return [
     strange && '投げる動きがはっきり読み取れません。別の人や別の場面なら、「ずれを直す」でリリースの瞬間を選び直してください。',
@@ -47,6 +47,7 @@ function notes(track: Track, pitch: Pitch, { stride, aside }: Analysis['values']
     ends(track, pitch) && '投球の終わりが映っていません。セットから投げ終わりまで入れると、より正確になります。',
     aside > ASIDE && '真横から撮った動画ではないようです。踏み出しの幅とリリースの位置は比べません。投手の胸側の真横から撮ると、より正確になります。',
     Math.max(...ground) - Math.min(...ground) > 0.2 * scale && 'カメラが投手を追って動いています。着地の瞬間を取り違えることがあります。止めて撮ると、より正確になります。',
+    turned && '体の向きがはっきり読み取れません。体の開きは比べません。胸側の真横から、明るい所で撮ると、より正確になります。',
     !fromChest(pitch.facing) && '背中側から撮った動画です。投げる腕が体に隠れるので、肘の高さと軌道は目安です。',
     blurred ? '腕の振りがぶれて写り、はっきり見えません。見えない数字は比べません。1秒60コマ以上で、明るい所で撮ると写ります。' :
     few ? '1秒あたりのコマが少なく、腕の振りの途中が写っていません。足りない数字は比べません。1秒60コマ以上で撮ると写ります。' :
@@ -67,7 +68,7 @@ export const pitching: Sport = {
   ],
   anchor: 'release',
   end: { id: 'follow', label: '投げ終わり' },
-  window: [-1.5, 0.45],
+  window: [-1.7, 0.45],
   guessSlow,
   mend,
   analyze(track, anchor) {
@@ -104,6 +105,6 @@ export const pitching: Sport = {
       },
     },
   },
-  room: { behind: 0.68, ahead: 0.78, above: 1.05 },
+  room: { behind: 0.78, ahead: 0.94, above: 1.05 },
   demos,
 }

@@ -98,7 +98,7 @@ test('very different clips stand equally tall on the same ground point of a pane
     for (const s of spots) {
       near(s.x, spots[0].x)
       near(s.y, h * 0.92)
-      near(s.tall, Math.min(0.57 * h, w / 1.55))
+      near(s.tall, Math.min((0.7125 / 1.32) * h, w / 1.55))
     }
     assert.ok(spots[0].x < w / 2 && spots[0].x > w * 0.35)
   }
@@ -291,8 +291,9 @@ test('a solid body lies over the video of the other one, shows its relief and le
   const body = (role: Side['role']) => {
     const s = side(role, { size: 300, x: 450, y: 900 })
     s.clip.solid = true
-    s.clip.draw = (c, _, alone) => {
-      assert.ok(alone)
+    s.clip.draw = (c, _, only) => {
+      assert.ok(only)
+      if (only === 'room') { c.fillStyle = role === 'ideal' ? '#303030' : '#202020'; c.fillRect(0, 0, 900, 1200); return }
       for (const [x, color] of [[350, '#ffffff'], [450, '#606060']] as const) { c.fillStyle = color; c.fillRect(x, 0, 100, 1200) }
     }
     return s
@@ -313,11 +314,12 @@ test('a solid body lies over the video of the other one, shows its relief and le
     near(all, 3 * 128, 3)
     near(same, all, 1)
   }
-  // Two bodies take on their colours: more green in the ideal, more red in the athlete.
-  for (const [mix, more, less] of [[0, 1, 0], [1, 0, 2]] as const) {
-    at(body('ideal'), body('self'), mix)
-    const { data } = ctx.getImageData(200, 4, 1, 1)
-    assert.ok(data[more] > data[less] + 30, `${data}`)
+  // Two bodies stand in the studio of the one that shows more, and none of them takes on a colour.
+  for (const mix of [0, 0.4, 0.5, 0.6, 1]) {
+    const [beside, light] = at(body('ideal'), body('self'), mix)
+    near(beside, 3 * (mix > 0.5 ? 0x20 : 0x30), 1)
+    // Between the ends and the middle both bodies are a little transparent.
+    near(light, 3 * 255, mix % 0.5 ? 60 : 1)
   }
 })
 

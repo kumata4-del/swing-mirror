@@ -37,9 +37,9 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
   const both = Math.min(shares[0][1], shares[1][1])
   stage(ctx, box)
   const solid = o.layers.picture && shares.some(([s]) => s.side.clip.solid)
-  if (solid) bodies(ctx, box, shares, o.mix)
+  if (solid) bodies(ctx, shares, o.mix)
   else if (o.layers.picture) pictures(ctx, box, a, b, o.mix)
-  // Flat shapes would hide the relief of a solid body, which has its colour already.
+  // Flat shapes would hide the relief of a solid body.
   if (!solid) shapes(ctx, shares, both, o.layers.picture ? 0.35 : 0.75)
 
   ctx.globalAlpha = 1
@@ -105,28 +105,20 @@ function lay(ctx: Ctx, share: number, paint: (second: Ctx) => void) {
 
 /** Mixes both pictures. */
 function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
-  picture(ctx, ideal, true)
+  picture(ctx, ideal, 'figure')
   lay(ctx, mix, second => {
     stage(second, box)
-    picture(second, self, true)
+    picture(second, self, 'figure')
     second.restore()
   })
 }
 
-/** How much of its colour a solid body takes on, so that two of them are told apart. */
-const TINT = 0.3
-
-/** A solid body has no background: it lies over the video of the other one, or over the other body, and lets it shine through. */
-function bodies(ctx: Ctx, box: Box, shares: [Shot, number][], mix: number) {
+/** A solid body lies over the video of the other one, or with the other body in one studio, and lets them shine through. */
+function bodies(ctx: Ctx, shares: [Shot, number][], mix: number) {
   const [under, over] = shares[0][0].side.clip.solid && !shares[1][0].side.clip.solid ? [shares[1], shares[0]] : shares
-  for (const [s, share] of [under, [over[0], over[0].side.role === 'ideal' ? 1 - mix : mix]] as const) if (share) lay(ctx, share, second => {
-    picture(second, s, true)
-    if (!s.side.clip.solid) return
-    second.globalCompositeOperation = 'source-atop'
-    second.globalAlpha = TINT
-    second.fillStyle = COLOR[s.side.role]
-    second.fillRect(box.x, box.y, box.w, box.h)
-  })
+  // What the room holds of a body, its shadow and the streak of its ball, has to be that of the one that shows more.
+  if (under[0].side.clip.solid) picture(ctx, (over[1] > under[1] ? over : under)[0], 'room')
+  for (const [s, share] of [under, [over[0], over[0].side.role === 'ideal' ? 1 - mix : mix]] as const) if (share) lay(ctx, share, second => picture(second, s, 'figure'))
 }
 
 /** All frames from the first phase to the last. */

@@ -6,6 +6,7 @@ import { batting } from '../src/sports/batting/index.ts'
 import { landmarks, moments, pose, shotOf, type Pose, type Style } from '../src/sports/batting/demo/swing.ts'
 import { dot, len, mix, sub, unit, type V } from '../src/core/figure/vec.ts'
 import type { Ctx } from '../src/types.ts'
+import { greyOf } from './helpers.ts'
 
 const STYLES: Style[] = ['ideal', 'plain', 'lunge', 'door', 'bob']
 const RATE = 240, DEG = 180 / Math.PI
@@ -166,20 +167,24 @@ test('the clips are two cameras filming the same moment', () => {
   }
 })
 
-test('every batter can be painted, with and without the studio', () => {
+test('every batter can be painted, with and without the studio, and the ideal is the lightest of them', () => {
+  const light: number[] = []
   for (const clip of [demos[0].ideal(), ...demos.map(d => d.self())]) {
     const { contact } = batting.analyze(clip.track).phases
     for (const i of [0, contact, clip.track.frames.length - 1]) {
-      const share = (figureOnly: boolean) => {
+      const share = (only?: 'figure' | 'room') => {
         const ctx = createCanvas(180, 240).getContext('2d') as unknown as Ctx
         ctx.scale(0.25, 0.25)
-        clip.draw(ctx, i, figureOnly)
+        clip.draw(ctx, i, only)
         return ctx.getImageData(0, 0, 180, 240).data.filter((v, n) => n % 4 === 3 && v > 200).length / (180 * 240)
       }
-      assert.equal(share(false), 1)
-      assert.ok(share(true) > 0.04 && share(true) < 0.2, `the batter covers ${share(true)} of the picture`)
+      assert.equal(share(), 1)
+      assert.equal(share('room'), 1)
+      assert.ok(share('figure') > 0.04 && share('figure') < 0.2, `the batter covers ${share('figure')} of the picture`)
     }
+    light.push(greyOf(clip, contact))
   }
+  assert.ok(Math.min(...light.slice(1).map(v => light[0] - v)) > 10, light.join())
 })
 
 /** Collects the canvases that the painting of the batters asks the page for. */
@@ -194,16 +199,17 @@ test('a painted batter is whole and is kept for the next round', t => {
   const made = canvases(t), ctx = createCanvas(180, 240).getContext('2d') as unknown as Ctx
   for (const [n, clip] of [demos[0].ideal(), ...demos.map(d => d.self())].entries()) {
     ctx.setTransform(n % 2 ? 0.25 : -0.25, 0, 0, 0.25, n % 2 ? 0 : 180, 0)
-    const round = () => { for (let i = n; i < clip.track.frames.length; i += 9) clip.draw(ctx, i, true) }
+    const round = () => { for (let i = n; i < clip.track.frames.length; i += 9) clip.draw(ctx, i, 'figure') }
     round()
     const mine = made.splice(0)
     assert.ok(mine.length > 20)
     round()
     assert.equal(made.length, 0, 'painted a second time')
+    // Where the ball flies far from the batter, the canvas holds both.
+    assert.ok(mine.filter(({ width, height }) => width * height < 180 * 240).length >= mine.length - 2)
     for (const canvas of mine) {
       const { width, height } = canvas, { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
       const seen = (x: number, y: number) => data[4 * (y * width + x) + 3] > 0
-      assert.ok(width * height < 180 * 240)
       for (let x = 0; x < width; x++) assert.ok(!seen(x, 0) && !seen(x, height - 1), 'cut off above or below')
       for (let y = 0; y < height; y++) assert.ok(!seen(0, y) && !seen(width - 1, y), 'cut off at a side')
     }
@@ -217,18 +223,18 @@ test('a batter is coarse while moving, as sharp as the screen at rest, and given
   let calls = 0
   clip.onload = () => {
     calls++
-    clip.draw(ctx, 10, true)
+    clip.draw(ctx, 10, 'figure')
   }
-  clip.draw(ctx, 9, true)
-  clip.draw(ctx, 10, true)
+  clip.draw(ctx, 9, 'figure')
+  clip.draw(ctx, 10, 'figure')
   t.mock.timers.tick(100)
   // The other batter needs a new picture. This one goes on standing still.
-  clip.draw(ctx, 10, true)
+  clip.draw(ctx, 10, 'figure')
   t.mock.timers.tick(50)
   assert.deepEqual([made.length, calls], [3, 1])
   const [, coarse, fine] = made
   assert.ok(Math.abs(fine.height / coarse.height - 2 / 0.6) < 0.03)
-  clip.draw(ctx, 10, true)
+  clip.draw(ctx, 10, 'figure')
   t.mock.timers.tick(1000)
   assert.deepEqual([made.length, calls], [3, 1], 'painted again at rest')
   clip.close()

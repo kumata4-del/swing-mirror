@@ -21,7 +21,7 @@ import tempfile
 import urllib.request
 
 import numpy as np
-from scipy.interpolate import LinearNDInterpolator, PchipInterpolator
+from scipy.interpolate import CubicSpline, LinearNDInterpolator, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from scipy.sparse import csr_matrix, identity
 from scipy.sparse.csgraph import connected_components
@@ -44,14 +44,16 @@ TARGETS = {
     "chin/chin-prominent-incr": 0.25, "chin/chin-width-incr": 0.35, "neck/neck-scale-horiz-incr": 0.3,
 }
 
-# Triangles of a hand.
-FIST = 608
+# Triangles of a hand in a batting glove, of a bare one, of the skin around an ear and in the nape.
+FIST, BARE, EAR = 608, 1060, 440
 # Metres for one percent of the standing height. Everything is built for an athlete 1.8 m tall.
 S = 0.018
 HIP, THIGH, SHIN, ANKLE, TRUNK, SHOULDER, UPPER, FORE, PALM, SKULL = (S * v for v in (6.5, 24.5, 24.6, 3.9, 28.8, 11.5, 18.6, 14.6, 4, 11))
 HEAD = ANKLE + SHIN + THIGH + TRUNK + SKULL
 # Corners, triangles and bytes that the page can take.
-MOST = 9000, 16000, 350 * 1024
+MOST = 11000, 21000, 345 * 1024
+# Who shows a part: everybody, who bats, who is in the field, and of the latter only the first side or only the second.
+ALL, BATTER, FIELDER, FIRST, SECOND = range(5)
 PARTS = ["trunk", "head", "clavicle", "upper", "fore", "hand", "thigh", "shin", "foot"]
 
 
@@ -572,14 +574,14 @@ def rig(at, parts, joints):
     return out / out.sum(1, keepdims=True)
 
 
-STUFFS = ["shirt", "trousers", "belt", "sleeve", "glove", "skin", "shoe", "sole", "helmet", "trim"]
+STUFFS = ["shirt", "trousers", "belt", "sleeve", "glove", "skin", "shoe", "sole", "helmet", "trim", "cap", "leather", "lace"]
 
 
 class Piece:
-    """A part of the left half in the stance: corners, normals, triangles, what each triangle is made of, the shares of the bones, and how
+    """A part of the left half in the stance: corners, normals, triangles, what each triangle is made of and who shows it, the shares of the bones, and how
     readily each corner gives way when athlete.ts evens the cloth out (0 to 1)."""
 
-    def __init__(self, at, normal, faces, stuff, bones, when=0, give=0.0):
+    def __init__(self, at, normal, faces, stuff, bones, when=ALL, give=0.0, loose=None):
         # Corners on the same spot that face the same way are one. What is empty then goes, with the corners nobody uses.
         pairs = np.array(list(cKDTree(at).query_pairs(1e-6)), int).reshape(-1, 2)
         pairs = pairs[np.einsum("ij,ij->i", normal[pairs[:, 0]], normal[pairs[:, 1]]) > 0.5]
@@ -590,11 +592,15 @@ class Piece:
         a, b, c = (spots[faces[:, k]] for k in range(3))
         real = np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-10
         used, faces = np.unique(faces[real], return_inverse=True)
-        self.faces, self.stuff, self.when = faces.reshape(-1, 3), stuff[real].copy(), when
+        self.faces, self.stuff, self.when = faces.reshape(-1, 3), stuff[real].copy(), np.broadcast_to(when, len(real))[real]
+        # What only one side shows may reach over the middle.
+        self.whole = self.when.max() < FIRST
         mean = lambda v: np.stack([np.bincount(one, column) for column in v.T], 1)[used] / np.bincount(one)[used][:, None]
         self.at, self.normal, self.bones, self.give = spots[used], mean(normal), mean(bones), mean(np.broadcast_to(give, len(at)).astype(float)[:, None])[:, 0]
         self.deep, self.least = np.zeros(len(used)), 0.0
-        middle = np.abs(self.at[:, 0]) < 1e-5
+        # Where the corners of a hand are when it has let go.
+        self.loose = None if loose is None else mean(loose)
+        middle = self.whole & (np.abs(self.at[:, 0]) < 1e-5)
         self.at[middle, 0] = self.normal[middle, 0] = 0
         self.normal = unit(self.normal)
         # What lies on the middle belongs to both sides and cannot follow one of them.
@@ -604,7 +610,8 @@ class Piece:
 
 
 def triangles(quads):
-    return np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+    """Two for each quad. Both have its diagonal between their last corner and their first: render.ts draws no line there."""
+    return np.concatenate([quads[:, [0, 1, 2]], quads[:, [2, 3, 0]]])
 
 
 def links(quads, count):
@@ -631,14 +638,22 @@ def write(pieces, joints, grip):
     corners = np.cumsum([0] + [len(p.at) for p in pieces])
     at, normal, bones = (np.concatenate([getattr(p, name) for p in pieces]) for name in ("at", "normal", "bones"))
     light, give = np.concatenate([p.open for p in pieces]), np.concatenate([p.give for p in pieces])
-    faces, stuff, when = np.concatenate([p.faces + c for p, c in zip(pieces, corners)]), np.concatenate([p.stuff for p in pieces]), np.concatenate([np.full(len(p.faces), p.when) for p in pieces])
+    faces, stuff, when = np.concatenate([p.faces + c for p, c in zip(pieces, corners)]), np.concatenate([p.stuff for p in pieces]), np.concatenate([p.when for p in pieces])
     order = np.lexsort((stuff, when))
     faces, stuff, when = faces[order], stuff[order], when[order]
     cuts = np.r_[0, np.flatnonzero(np.diff(when * 16 + stuff)) + 1, len(faces)]
     runs = [[int(stuff[a]), int(b - a), int(when[a])] for a, b in zip(cuts, cuts[1:])]
     at = at / S
-    low = np.array([0, *at[:, 1:].min(0)])
-    step = (at - low).max() / 65535
+    # The hand that lets go comes last.
+    loose = pieces[-1].loose / S
+    low, high = np.minimum(at.min(0), loose.min(0)), np.maximum(at.max(0), loose.max(0))
+    step = (high - low).max() / 65534
+    # The middle of the body is a whole number of steps from the side.
+    first = np.array([np.ceil(-low[0] / step), *(-low[1:] / step)])
+    spots = lambda p: np.round(p / step + first).astype("<u2")
+    raw, own = spots(at), ~np.concatenate([np.full(len(p.at), p.whole) for p in pieces])
+    # Only what one side alone shows may reach over the middle, and it never counts as that.
+    raw[:, 0] = np.where(own, raw[:, 0] + (raw[:, 0] == first[0]), np.maximum(raw[:, 0], first[0]))
     best = np.argsort(-bones, 1, kind="stable")[:, :4]
     share = np.take_along_axis(bones, best, 1)
     share = share / share.sum(1, keepdims=True) * 255
@@ -646,25 +661,26 @@ def write(pieces, joints, grip):
     # The largest remainders make the sum whole again.
     rank = np.argsort(np.argsort(whole - share, 1), 1)
     whole += rank < (255 - whole.sum(1))[:, None]
-    data = b"".join(v.tobytes() for v in (np.round((at - low) / step).clip(0, 65535).astype("<u2"), faces.astype("<u2"), np.round(normal * 32767).astype("<i2"), np.round(light.clip(0, 1) * 255).astype("u1"), best.astype("u1"), whole.astype("u1"), np.round(give.clip(0, 1) * 255).astype("u1")))
-    rest = {k: [round(float(c), 4) for c in v / S] for k, v in joints.items() if k != "eye"} | {k: [round(float(c), 5) for c in v] for k, v in grip.items()}
+    data = b"".join(v.tobytes() for v in (raw, spots(loose), faces.astype("<u2"), np.round(normal * 32767).astype("<i2"), np.round(light.clip(0, 1) * 255).astype("u1"), best.astype("u1"), whole.astype("u1"), np.round(give.clip(0, 1) * 255).astype("u1")))
+    rest = {k: [round(float(c), 4) for c in v / S] for k, v in joints.items() if k != "eye"} | {k: [round(float(c), 5) for c in v] for k, v in grip.items()} | {"held": [round(float(c), 4) for c in BALL_AT * [-1, 1, 1] / (100 * S)]}
     js = lambda v: json.dumps(v).replace('"', "'")
     fields = ", ".join(f"{k}: {js(v)}" for k, v in rest.items())
     text = f"""/** Made by tools/make_athlete.py. Do not edit. */
 export const ATHLETE = {{
   corners: {len(at)},
+  freed: {len(loose)},
   runs: {js(runs)},
-  box: {js([round(float(v), 6) for v in low] + [float(step)])},
+  box: {js([round(float(v), 4) for v in first] + [float(step)])},
   rest: {{ {fields} }},
   data: '{base64.b64encode(data).decode()}',
 }}
 """
-    for name, hidden in (("helmet", 1), ("no helmet", 2)):
-        shown = faces[when != hidden]
-        used = np.unique(shown)
-        count = 2 * len(used) - int((np.round(at[used, 0] / step) <= 0).sum())
-        print(f"{name}: {count} corners, {2 * len(shown)} triangles, {len(text) / 1024:.0f} KB")
-        assert count <= MOST[0] and 2 * len(shown) <= MOST[1] and len(text) <= MOST[2], "more than the page can take"
+    for name, sides in (("batter", [(ALL, BATTER)] * 2), ("fielder", [(ALL, FIELDER, FIRST), (ALL, FIELDER, SECOND)])):
+        shown = [faces[np.isin(when, side)] for side in sides]
+        used = [np.unique(side) for side in shown]
+        count, size = sum(map(len, used)) - int((raw[used[0], 0] == first[0]).sum()), sum(map(len, shown))
+        print(f"{name}: {count} corners, {size} triangles, {len(text) / 1024:.0f} KB")
+        assert count <= MOST[0] and size <= MOST[1] and len(text) <= MOST[2], "more than the page can take"
     (ROOT / "src/core/figure/athlete.data.ts").write_text(text, "utf8", newline="\n")
 
 
@@ -776,7 +792,29 @@ def simplify(at, faces, goal, care=None):
     used = sorted({f for s in around for f in s})
     faces = np.array([faces[f] for f in used])
     names, faces = np.unique(faces, return_inverse=True)
-    return np.array(at)[names], faces.reshape(-1, 3)
+    at = np.array(at)[names]
+    return at, paired(at, faces.reshape(-1, 3))
+
+
+def paired(at, faces):
+    """Turns triangles so that as many as can be make a quad with a neighbour, the squarest ones first: both then have its diagonal between their last corner and their first."""
+    sides, normal = {}, unit(np.cross(at[faces[:, 1]] - at[faces[:, 0]], at[faces[:, 2]] - at[faces[:, 0]]))
+    for n, f in enumerate(faces):
+        for k in range(3):
+            sides.setdefault(tuple(sorted((f[k], f[k - 1]))), []).append((n, f[k - 2]))
+    found = []
+    for (a, b), both in sides.items():
+        if len(both) == 2:
+            (m, c), (n, d) = both
+            way = unit(np.diff(at[[a, c, b, d, a]], axis=0))
+            found.append((np.abs(np.einsum("ij,ij->i", way, np.roll(way, 1, 0))).max() + 2 * (1 - normal[m] @ normal[n]), m, c, n, d))
+    faces, done = faces.copy(), set()
+    for bad, m, c, n, d in sorted(found):
+        if bad < 0.85 and not {m, n} & done:
+            done |= {m, n}
+            for t, top in ((m, c), (n, d)):
+                faces[t] = np.roll(faces[t], 1 - list(faces[t]).index(top))
+    return faces
 
 
 def carried(at, old, normals):
@@ -935,8 +973,32 @@ THUMB = np.array([(-1.5, 3.6, -2.8), (-3.6, 2.35, -0.4), (-3.4, 0.65, 1.1)])
 CUFF = [(-6.75, -0.1), (-6.8, 0.2), (-7.9, 0.26), (-9.5, 0.26), (-11.1, 0.16), (-10.8, -0.3)]
 
 
-def fist():
-    """MakeHuman's left hand closed around the handle, in a glove: corners in centimetres, quads."""
+# How large the bare hand is against the one of MakeHuman. The ball in it: its radius, its middle from the middle of the palm in the axes above, and where the joints of
+# each finger after its root are, from the middle of the ball: two fingers over it with their pads on the far side, the thumb under it, the others beside it.
+BARE_SIZE, BALL_SIZE, BALL_AT = 0.95, 3.65, np.array([-4.7, 1.35, 6.3])
+BALL_GRIP = {1: [(-1.1, 3.0, -6.0), (-3.0, 1.9, -3.3), (-4.15, 0.55, -0.9)], 2: [(4.85, 1.75, -0.2), (3.62, 1.35, 1.95), (1.55, 1.05, 3.85)], 3: [(4.95, -0.8, 0.55), (3.35, -1.0, 2.75), (1.0, -1.0, 4.1)],
+             4: [(2.9, -3.6, -0.4), (0.75, -4.35, 1.1), (-1.9, -4.05, 0.6)], 5: [(2.2, -5.2, -2.3), (0.3, -5.5, -1.5), (-1.7, -4.9, -2.3)]}
+# How much more than at rest each finger is bent once it has let go, and how many degrees of that each of its bones takes.
+LET_GO, EACH = {2: 0.6, 3: 0.9, 4: 1.15, 5: 1.35}, (14, 16, 10)
+# The hem of the sleeve over the bare wrist: how far behind the middle of the palm each ring lies, and how far off what it covers.
+SLEEVE_END = [(-10.3, -0.1), (-10.2, 0.13), (-8.15, 0.17), (-8.5, -0.5)]
+# The fielder's glove as one bent sheet of leather in the axes of the hand, in centimetres. Across: the outside of the little finger, the grooves between the four stalls, both edges of the web,
+# the outside of the thumb. Along: from the heel to the tips.
+ACROSS_GLOVE, ALONG_GLOVE = [0, 1, 2, 3, 4, 5.7, 7], [0, 0.2, 0.4, 0.6, 0.8, 1]
+GLOVE = np.array([
+    [(0.2, -5.1, -7.9), (-2.8, -3.8, -8.6), (-3.4, -1.4, -8.8), (-3.4, 0.7, -8.8), (-3.4, 2.0, -8.7), (-3.1, 3.5, -8.5), (0.1, 5.2, -7.7)],
+    [(-1.4, -6.4, -2.0), (-2.7, -4.2, -2.3), (-2.6, -1.6, -2.5), (-2.7, 1.0, -2.5), (-3.2, 3.0, -2.5), (-4.1, 5.4, -2.5), (-4.4, 7.9, -2.6)],
+    [(-2.6, -7.2, 3.8), (-1.7, -4.2, 4.0), (-1.2, -0.9, 4.2), (-1.2, 2.4, 4.2), (-1.9, 5.4, 3.6), (-4.0, 7.6, 2.6), (-7.6, 9.9, 1.6)],
+    [(-3.7, -7.7, 9.2), (-2.3, -4.4, 10.0), (-1.6, -0.8, 10.6), (-1.6, 2.9, 10.6), (-2.5, 6.6, 9.8), (-7.0, 10.4, 7.0), (-10.8, 11.6, 5.2)],
+    [(-5.8, -7.8, 14.0), (-4.2, -4.4, 15.4), (-3.4, -0.6, 16.4), (-3.4, 3.2, 16.4), (-4.5, 7.2, 15.2), (-10.0, 12.2, 10.6), (-13.6, 12.4, 8.2)],
+    [(-8.4, -7.5, 17.6), (-7.0, -4.2, 19.6), (-6.3, -0.4, 20.9), (-6.3, 3.3, 20.9), (-7.2, 7.2, 19.6), (-13.2, 12.9, 13.6), (-16.3, 12.3, 10.6)]])
+# How far the stalls stand off that sheet, where the woven web begins, and how many strips it has across and along.
+STALL, WEB, STRIPS = [5.3, 5.2, 4.4, 3.3, 2.8, 2.4], 0.42, (3, 5)
+
+
+def left_hand():
+    """MakeHuman's left hand with its wrist: corners in centimetres, quads, how much the palm and then each of the three bones of every finger moves a corner, the joints.
+    The wrist lies in the origin, x points to the back of the hand, y to the thumb, z to the knuckles."""
     at, quads, groups = human()
     whole = quads[groups == "body"]
     middle = lambda name: at[np.unique(quads[groups == f"joint-l-{name}"])].mean(0)
@@ -945,8 +1007,6 @@ def fist():
     top = joints[2, 1] - joints[5, 1]
     top = unit(top - ahead * (top @ ahead))
     own = np.stack([np.cross(top, ahead), top, ahead], 1) * 180 / np.ptp(at[:whole.max() + 1, 1])
-    knuckle = ((joints[3, 1] - wrist) @ own)[2]
-    # The first column is the palm, then three bones for each finger.
     share, near = np.zeros((whole.max() + 1, 16)), np.zeros(whole.max() + 1)
     for name, rows in json.loads(fetch("rigs/default_weights.mhw"))["weights"].items():
         if name.endswith(".L") and name.startswith(("finger", "wrist", "metacarpal", "lowerarm")):
@@ -955,39 +1015,64 @@ def fist():
                 if n < len(near):
                     share[n, column] += w
                     near[n] += w
-
-    def shaped(p):
-        """The palm goes from the wrist, which lies in line with the fore arm, back and up to the knuckles."""
-        x, y, z = ((p - wrist) @ own).T
-        z = np.where(z > knuckle, KNUCKLE[1] + (z - knuckle) * LONG, -PALM * 100 + (KNUCKLE[1] + PALM * 100) * z / knuckle)
-        return np.stack([x * ACROSS + KNUCKLE[0] * np.clip((z + PALM * 100) / (KNUCKLE[1] + PALM * 100), -0.2, 1), y * ACROSS, z], -1)
     faces = whole[(near[whole] > 0.9).all(1) & (((at[whole] - wrist) @ own)[..., 2] > -4).all(1)]
     names, faces = np.unique(faces, return_inverse=True)
-    p, share, faces, joints = shaped(at[names]), share[names] / share[names].sum(1, keepdims=True), faces.reshape(-1, 4), {k: shaped(v) for k, v in joints.items()}
+    return (at[names] - wrist) @ own, faces.reshape(-1, 4), share[names] / share[names].sum(1, keepdims=True), {k: (v - wrist) @ own for k, v in joints.items()}
+
+
+def bend_fingers(p, share, joints, way):
+    """Turns the bones of the fingers. `way(finger, bone, start, size)` says where each points."""
     moves = [(np.eye(3), np.zeros(3), np.zeros(3))]
     for f in range(1, 6):
         m, spot = np.eye(3), joints[f, 1]
         for k in range(3):
             bone = joints[f, k + 2] - joints[f, k + 1]
             size = np.linalg.norm(bone)
-            if f == 1:
-                way = unit(THUMB[k] - spot)
-            else:
-                # Each bone lies along the handle's round, as near to it as the finger is thick.
-                far, on = FINGERS[f]
-                side = (on - spot[1]) * (1 if k else 0.7) / size
-                angle = np.arctan2(spot[0], -spot[2]) - np.arcsin(min(1, far / np.hypot(spot[0], spot[2])))
-                way = np.array([-np.sin(angle), 0, np.cos(angle)]) * np.sqrt(1 - side ** 2) + [0, side, 0]
-            m = turn(m @ bone, way) @ m
+            to = way(f, k, spot, size)
+            m = turn(m @ bone, to) @ m
             moves.append((m, joints[f, k + 1], spot))
-            spot = spot + way * size
-    p = np.einsum("vk,vkj->vj", share, np.stack([(p - a) @ m.T + b for m, a, b in moves], 1))
+            spot = spot + to * size
+    return np.einsum("vk,vkj->vj", share, np.stack([(p - a) @ m.T + b for m, a, b in moves], 1))
+
+
+def around_rod(spot, size, far, on, share=1.0):
+    """The way of a bone that lies on the round of a rod along y, as near to its middle as `far`, and heads for that place along it."""
+    side = (on - spot[1]) * share / size
+    angle = np.arctan2(spot[0], -spot[2]) - np.arcsin(min(1, far / np.hypot(spot[0], spot[2])))
+    return np.array([-np.sin(angle), 0, np.cos(angle)]) * np.sqrt(1 - side ** 2) + [0, side, 0]
+
+
+def fist():
+    """The left hand closed around the handle, in a glove: corners in centimetres, quads."""
+    p, faces, share, joints = left_hand()
+    knuckle = joints[3, 1][2]
+
+    def shaped(p):
+        """The palm goes from the wrist, which lies in line with the fore arm, back and up to the knuckles."""
+        x, y, z = p.T
+        z = np.where(z > knuckle, KNUCKLE[1] + (z - knuckle) * LONG, -PALM * 100 + (KNUCKLE[1] + PALM * 100) * z / knuckle)
+        return np.stack([x * ACROSS + KNUCKLE[0] * np.clip((z + PALM * 100) / (KNUCKLE[1] + PALM * 100), -0.2, 1), y * ACROSS, z], -1)
+    p = bend_fingers(shaped(p), share, {k: shaped(v) for k, v in joints.items()}, lambda f, k, spot, size: unit(THUMB[k] - spot) if f == 1 else around_rod(spot, size, *FINGERS[f], 1 if k else 0.7))
     # The leather goes over nails and creases, and nothing of it is inside of the handle.
     p = smooth(p, faces, 3)
     p += 0.17 * corner_normals(p, faces)
     far = np.hypot(p[:, 0], p[:, 2])
     p[:, [0, 2]] *= np.maximum(1, (HANDLE + 0.07) / far)[:, None]
     return p, faces
+
+
+def around_wrist(sleeve, hand, far, off, count=18):
+    """A ring around the sleeve, whose own rings are given, and around the hand, that far along the arm and that much wider."""
+    w = np.arange(count) / count * 2 * np.pi
+    line = np.array([[np.interp(far, c[:, 2], c[:, k]) for k in range(2)] for c in sleeve[-6:].transpose(1, 0, 2)])
+    middle, slab = line.mean(0), hand[np.abs(hand[:, 2] - far) < 0.5][:, :2]
+    size = 0
+    for q in (line, slab):
+        if len(q) > 8:
+            angle, r = np.arctan2(*(q - middle).T[::-1]), np.linalg.norm(q - middle, axis=1)
+            order = np.argsort(angle)
+            size = np.maximum(size, np.interp(w, angle[order], r[order], period=2 * np.pi))
+    return np.c_[middle + np.stack([np.cos(w), np.sin(w)], 1) * (gaussian_filter1d(size, 1, mode="wrap") + off)[:, None], np.full(count, far)]
 
 
 def glove(sleeve):
@@ -1010,23 +1095,205 @@ def glove(sleeve):
     a, faces = simplify(p / 100, triangles(quads), FIST, care=0.03 + np.clip(3 * seen, 0, 1))
     add(a * 100, faces, carried(a, p / 100, normal))
 
-    w = np.arange(18) / 18 * 2 * np.pi
-
-    def ring(far, off):
-        """Around the hand and the sleeve there, that much wider."""
-        line = np.array([[np.interp(far, c[:, 2], c[:, k]) for k in range(2)] for c in sleeve[-6:].transpose(1, 0, 2)])
-        middle, slab = line.mean(0), p[np.abs(p[:, 2] - far) < 0.5][:, :2]
-        size = 0
-        for q in (line, slab):
-            if len(q) > 8:
-                angle, r = np.arctan2(*(q - middle).T[::-1]), np.linalg.norm(q - middle, axis=1)
-                order = np.argsort(angle)
-                size = np.maximum(size, np.interp(w, angle[order], r[order], period=2 * np.pi))
-        return np.c_[middle + np.stack([np.cos(w), np.sin(w)], 1) * (gaussian_filter1d(size, 1, mode="wrap") + off)[:, None], np.full(18, far)]
-    rows = np.array([ring(*row) for row in CUFF])
+    rows = np.array([around_wrist(sleeve, p, *row) for row in CUFF])
     a, normal, quads = tube(rows[1:5], rows[:2], rows[4:])
     add(a, triangles(quads), normal)
     return out
+
+
+def bare_hand():
+    """The hand that throws, holding the ball and after it has let go: corners in centimetres, their normals, triangles, the corners after that."""
+    fine, quads, share, joints = left_hand()
+    size = lambda v: v * BARE_SIZE - [0, 0, PALM * 100]
+    fine, joints = size(fine), {k: size(v) for k, v in joints.items()}
+
+    def loose(f, k, spot, size):
+        way = unit(joints[f, k + 2] - joints[f, k + 1])
+        if f == 1:
+            return unit(way + [0, -0.25, 0.25])
+        a = np.radians(EACH[k] * LET_GO[f])
+        return unit(np.array([np.cos(a) * way[0] - np.sin(a) * way[2], 0.8 * way[1], np.sin(a) * way[0] + np.cos(a) * way[2]]))
+    held = lambda p, share: bend_fingers(p, share, joints, lambda f, k, spot, size: unit(BALL_AT + BALL_GRIP[f][k] - spot))
+    # Where the fingers are apart it is clear what belongs together, so the hand gets its triangles there.
+    p, faces = simplify(fine / 100, triangles(quads), BARE, care=0.5 + ease((fine[:, 2] - 1) / 4) + 0.6 * (share[:, 1:4].sum(1) > 0.5))
+    p = p * 100
+    far, near = cKDTree(fine).query(p, 4)
+    w = 1 / (far + 0.02) ** 2
+    w /= w.sum(1, keepdims=True)
+    own = np.einsum("nk,nkb->nb", w, share[near])
+    normal = unit(np.einsum("nk,nkj->nj", w, corner_normals(held(fine, share), quads)[near]))
+    a = held(p, own) - BALL_AT
+    # The pads lie flat on the ball.
+    return BALL_AT + a * np.maximum(1, BALL_SIZE / np.linalg.norm(a, axis=1))[:, None], normal, faces, bend_fingers(p, own, joints, loose)
+
+
+def swell(t, power):
+    """A round back: 1 in the middle, 0 at -1 and 1, the higher the power the squarer."""
+    return (1 - np.clip(np.abs(t), 0, 1) ** power) ** (1 / power)
+
+
+def leather(a, b, back, out=0.0):
+    """Points of the fielder's glove, on its back or its palm: `a` across from the little finger (0) to the thumb (7), `b` from the heel (0) to the tips (1), `out` centimetres above it."""
+    a, b = (np.clip(v, 0, top).astype(float) for v, top in zip(np.broadcast_arrays(a, b), (7, 1)))
+    bump = lambda x, wide: np.exp(-(x / wide) ** 2)
+    web, finger = (a >= 4) & (a <= 5.7), a < 4
+    s, w = np.where(finger, a % 1, (a - 5.7) / 1.3), np.clip((a - 4) / 1.7, 0, 1)
+    parted, thin, high = ease((b - 0.2) / 0.36), ease((b - 0.24) / 0.2), PchipInterpolator(ALONG_GLOVE, STALL)(b)
+    ridge = np.where(web, 0, swell(2 * s - 1, 2.3))
+    # The hand is a single hull. Between the stalls the leather goes down nearly to the sheet, beside the web to the web, on the outside all the way.
+    sheet = high * (1 - thin) + 0.8 * thin
+    floor = np.where((a < 0.5) | (a > 6.35), 0, np.where(np.abs(a - 4.85) < 1.4, sheet / high, 1 - parted * (0.72 + 0.28 * ease((b - 0.6) / 0.3))))
+    up = (1 - parted) * swell(a / 3.5 - 1, 2.6) * high + parted * np.where(web, sheet, (floor + (1 - floor) * ridge) * high)
+    # On the palm two pads at the heel and soft ridges along the fingers.
+    down = 0.9 * bump(a - 1.3, 1.0) * bump(b - 0.12, 0.13) + 0.9 * bump(a - 5.0, 1.0) * bump(b - 0.14, 0.13) - 0.25 * bump(a - 3.2, 0.35) * bump(b - 0.08, 0.12)
+    down = down + parted * ease((b - 0.42) / 0.25) * np.where(web, 0, 0.55 * swell(2 * s - 1, 2.5) - 0.45 * (finger & (a > 0.5)) * bump(np.minimum(s, 1 - s), 0.13))
+    # The strips of the web go over and under each other.
+    u, v = w * STRIPS[0], (b - WEB) / (1.0 - WEB) * STRIPS[1]
+    turned = (np.floor(u) + np.floor(v)) % 2 > 0
+    along_, over = np.where(turned, u, v) % 1, np.where(turned, v, u) % 1
+    strip = 0.62 * swell(2 * over - 1, 3) * np.cos(np.pi * (along_ - 0.5)) ** 0.8 * (web & (v > 0) & (v < STRIPS[1]) & (u > 0) & (u < STRIPS[0]))
+    # The tips are round and stand out, the web hangs between them.
+    dome = np.where(web, 0, swell(2 * s - 1, 2))
+    far = b * (1 + 0.055 * dome * ease((b - 0.55) / 0.45)) - 0.10 * np.where(web, np.sin(np.pi * w) ** 0.8, 0) * ease((b - 0.5) / 0.5)
+    end = swell((np.maximum(b, 0.93) - 0.93) / 0.07, 2.4)
+    rows, columns = CubicSpline(ALONG_GLOVE, GLOVE, axis=0), CubicSpline(ACROSS_GLOVE, np.eye(7))
+    spot = lambda a, b: np.einsum("...k,...kj->...j", columns(a), rows(b))
+    p, n = spot(a, far), -unit(np.cross(spot(a + 2e-3, far) - spot(a - 2e-3, far), spot(a, far + 2e-3) - spot(a, far - 2e-3)))
+    if not back:
+        return p + n * ((down + strip) * end + out)[..., None]
+    # At the wrist the back goes around the hand, further on it stands off square.
+    k = ease((b - 0.12) / 0.25)[..., None]
+    return p - unit(n * k + np.array([-1, 0, 0]) * (1 - k)) * ((up + strip) * end + out)[..., None]
+
+
+def cord(line, out, wide, high, across=3, sunk=True):
+    """Half a rope along a line on a surface that faces `out`. Its ends sink into that."""
+    out, way = unit(out), unit(np.gradient(line, axis=0))
+    side, w = unit(np.cross(way, out)), np.linspace(-np.pi / 2, np.pi / 2, across)[None, :, None]
+    at = line[:, None] + np.sin(w) * side[:, None] * wide + np.cos(w) * out[:, None] * high
+    normal = np.sin(w) * side[:, None] * high + np.cos(w) * out[:, None] * wide
+    if sunk:
+        for end, sign in ((0, -1), (-1, 1)):
+            at[end] -= out[end] * high * 1.4
+            normal[end] += sign * way[end] * high
+    return at.reshape(-1, 3), unit(normal).reshape(-1, 3), triangles(grid_quads(len(line), across))[:, ::-1]
+
+
+def fielding_glove():
+    """The glove of a fielder: leather from the sheet above, a strap over the wrist with an opening beside it, a lining, a binding, welts and laces.
+    Meshes in centimetres and what each is made of."""
+    out = []
+
+    def facing(a, b, back):
+        n = unit(np.cross(leather(a + 9e-3, b, back) - leather(a - 9e-3, b, back), leather(a, b + 3e-3, back) - leather(a, b - 3e-3, back)))
+        return n if back else -n
+
+    def add(a, b, back, stuff="leather", lift=0.0, inside=False, web=False):
+        """A piece of the back or of the palm, or what one sees of it from inside. The web ends exactly on the edges of the stalls beside it."""
+        p = leather(a, b, back, lift)
+        for k, side in ((0, 4 - 1e-6), (-1, 5.7 + 1e-6)) if web else ():
+            rows = rim(side) + (1 - rim(side)) * long if back else palm
+            p[:, k] = np.stack([np.interp(b[:, k], rows, v) for v in leather(side, rows, back).T], 1)
+        q, n = triangles(grid_quads(*a.shape)), facing(a, b, back).reshape(-1, 3)
+        q = q[:, ::-1] if back != inside else q
+        out.append((p.reshape(-1, 3), -n if inside else n, q, stuff))
+
+    def edge(a, b, back, wide=0.25, stuff="lace", lift=0.0, high=None):
+        out.append((*cord(leather(a, b, back, lift), facing(a, b, back), wide, high or wide, 3, stuff != "lace"), stuff))
+
+    def lace(a, b, back):
+        """A short piece of lace straight from one point of the leather to another."""
+        a, b = np.array(a, float), np.array(b, float)
+        p, n = leather(a, b, back), facing(a, b, back)
+        way, up = unit(p[1] - p[0]), unit(n[0] + n[1])
+        side, ends = 0.23 * np.cross(way, up), [0.5] if np.linalg.norm(p[1] - p[0]) < 1.4 else [0.2, 0.8]
+        rows = [p[0] + (p[1] - p[0]) * t + v for t in ends for v in (-side, 0.2 * up, side)]
+        k = len(rows)
+        out.append((np.array([p[0] - 0.15 * n[0], *rows, p[1] - 0.15 * n[1]]), unit(np.array([up - way] + [v + 0.08 * up for _ in ends for v in (-side, up, side)] + [up + way])),
+                    np.array([(0, 2, 1), (0, 3, 2), (k - 2, k - 1, k + 1), (k - 1, k, k + 1)] + [(1, 2, 5), (1, 5, 4), (2, 3, 6), (2, 6, 5)] * (k > 3)), "lace"))
+    # The edge of the back over the opening, and that of the strap below it.
+    rim, strap = (lambda a: 0.115 + 0.095 * swell(a / 3.5 - 1, 3)), (lambda a: 0.115 - 0.012 * swell(a / 3.5 - 1, 3))
+    grid = lambda columns, rows: np.meshgrid(columns, rows)
+    above = lambda columns, rows, top=1.0: (np.repeat(columns[None], len(rows), 0), rim(columns) + (top - rim(columns)) * rows[:, None])
+    long = np.array([0, 0.09, 0.2, 0.34, 0.5, 0.67, 0.82, 0.92, 0.97, 0.993, 1])
+    # On the outside back and palm meet in the same corners.
+    palm = np.r_[0, rim(0) + (1 - rim(0)) * long[[0, 2, 3, 4, 5, 6, 8, 10]]]
+    s = np.array([0, 0.09, 0.32, 0.68, 0.91, 1])
+    for start, wide in ((0, 1), (1, 1), (2, 1), (3, 1), (5.7, 1.3)):
+        stall = lambda s: start + wide * np.clip(s, 1e-6, 1 - 1e-6)
+        add(*above(stall(s), long), True)
+        add(*grid(stall(s), palm), False)
+        for side in (0.2, 0.8):
+            a = np.full(6, start + wide * side)
+            edge(a, rim(a) + (1 - rim(a)) * long[3:9], True, 0.15, "leather", -0.03, 0.2)
+    ends = 4 + 1.7 * np.array([0, 0.25, 0.5, 0.75, 1])
+    add(*above(ends, np.array([0, 0.35, 0.7, 1]), WEB + 0.03), True, lift=np.array([[0], [0], [0], [-0.12]]), web=True)
+    add(*grid(ends, np.r_[palm[:3], 0.36, WEB + 0.03]), False, lift=np.array([[0], [0], [0], [0], [-0.12]]), web=True)
+    for back, spots in ((True, [0.1, 0.5, 0.9]), (False, [0.2, 0.8])):
+        columns, rows = (np.r_[0, ((np.arange(n)[:, None] + spots) / n).ravel(), 1] for n in STRIPS)
+        add(*grid(4 + 1.7 * columns, WEB + (1 - WEB) * rows), back, web=True)
+    # The roll along the top of the web, from fingertip to thumb.
+    w = np.linspace(4.02, 5.68, 6)
+    top = leather(w, 1.0, True)
+    way = unit(top[3] - leather(w[3], 0.7, True))
+    top = top - 0.25 * way
+    top = np.concatenate([[1.6 * top[0] - 0.6 * top[1]], top, [1.6 * top[-1] - 0.6 * top[-2]]])
+    out.append((*cord(top, np.repeat(way[None], 8, 0), 0.62, 0.45, 4), "leather"))
+    c = 7 * np.array([0, 0.03, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.97, 1])
+    add(np.repeat(c[None], 3, 0), np.array([[0], [0.5], [1]]) * strap(c), True, lift=0.35)
+    add(*grid(c, np.array([0, 0.18, 0.36])), False, "lace", np.array([[0], [-0.35], [-0.35]]), True)
+    add(*above(c, np.array([0, 1]), 0.36), True, "lace", np.array([[0], [-0.5]]), True)
+    # Nobody looks through between the two.
+    out.append((np.concatenate([leather(c, 0.36, True, -0.5), leather(c, 0.36, False, -0.35)]), np.tile([0, 0, -1.0], (2 * len(c), 1)), triangles(grid_quads(2, len(c))), "lace"))
+    add(np.repeat(c[None], 2, 0), np.array([[0], [1]]) * strap(c), True, "lace", 0.27, True)
+    for b, back, lift in ((rim(c), True, 0), (strap(c), True, 0.33), (0 * c, True, 0.30), (0 * c, False, 0)):
+        edge(c, b, back, lift=lift)
+    for k in (1, 2, 3):
+        for b in (0.8, 0.9):
+            lace((k - 0.3, k + 0.3), (b, b), True)
+        lace((k - 0.26, k + 0.26), (0.93, 0.93), False)
+    for b in np.linspace(0.48, 0.92, 5):
+        for back in (True, False):
+            lace((3.82, 4.14), (b, b - 0.012), back)
+            lace((5.58, 5.98), (b - 0.012, b), back)
+    for a in (0.9, 1.9, 2.9, 3.9, 4.9, 5.9):
+        lace((a - 0.28, a + 0.28), (0.055, 0.055), False)
+    for b in (0.32, 0.46, 0.6, 0.74):
+        lace((0.02, 0.02), (b, b + 0.06), False)
+        lace((6.97, 6.97), (b, b + 0.06), False)
+    return out
+
+
+def cap():
+    """A cap of six panels with its button and its brim, half of it from the front around the left side to the back."""
+    low, tall, panel = HEAD + 0.028, 0.119, np.pi / 3
+    top, line = low + tall, lambda w: curve(np.radians([0, 30, 60, 85, 110, 140, 180]), HEAD + np.array([0.053, 0.051, 0.0445, 0.0385, 0.03, 0.017, 0.011]), w)
+
+    def cloth(w, y, off=0.0):
+        t, s, c = np.clip((y - low) / tall, 0, 1), np.sin(w), np.cos(w)
+        round_ = lambda p, q: (1 - t ** p) ** (1 / q)
+        # The panels are drawn in where they are sewn together.
+        seam = np.abs((w / panel + 0.5) % 1 - 0.5) * panel * 0.09
+        off = off - 0.0017 * np.exp(-(seam / 0.0024) ** 2) * np.minimum(1, (1 - t) * 6)
+        deep = np.where(c > 0, 0.1115 * round_(3.1, 1.95), 0.1085 * round_(2.2, 2.0))
+        return np.stack([(0.085 * round_(2.4, 2.1) + off) * np.sign(s) * np.abs(s) ** 0.94, y, 0.0055 + (deep + off) * np.sign(c) * np.abs(c) ** 0.94], -1)
+    ways = np.r_[0, ((np.arange(3)[:, None] + [0.024, 0.25, 0.5, 0.75, 0.976]) * panel).ravel(), np.pi]
+    fall = [top - (top - line(w)) * (1 - np.cos(np.linspace(0, np.pi / 2, 60))) for w in ways]
+    shell = np.array([along(cloth(np.full(60, w), y), np.linspace(0, 1, 9) ** 0.95) for w, y in zip(ways, fall)]).transpose(1, 0, 2)
+    down, around, edge = np.minimum(shell[..., 1], top - 2e-5), np.tile(ways, (9, 1)), line(ways)
+    normal = unit(np.cross(cloth(around, down - 6e-4) - cloth(around, down + 1e-5), cloth(around + 4e-3, down) - cloth(around - 4e-3, down)))
+    normal[0] = [0, 1, 0]
+    crown = sheets(shell, np.stack([shell[-1], cloth(ways, edge + 0.004, -0.0085)]))
+    crown[1][:down.size] = normal.reshape(-1, 3)
+    w = np.linspace(0, np.pi, 6)
+    button = sheets(np.stack([np.stack([r * np.sin(w), np.full(6, top + y), 0.0055 + r * np.cos(w)], 1) for r, y in ((0, 0.0042), (0.0055, 0.0032), (0.0084, -0.001))]))
+    # The brim bends down to both sides and runs out into the crown.
+    w = np.radians(np.linspace(0, 62, 10))
+    root, far = cloth(w, line(w) + 0.004, -0.004), np.cos(w / w[-1] * np.pi / 2) ** 0.62
+    out = unit(np.stack([0.3 * np.sin(w), 0 * w, 1 + 0 * w], 1))
+    brim = lambda s, drop: root + out * (0.072 * far * s)[:, None] - np.stack([0 * w, 0.0145 * s * far + 0.021 * (root[:, 0] / 0.0735) ** 2 * s * far ** 0.8 + drop, 0 * w], 1)
+    brim = sheets(np.stack([brim(s, 0) for s in (0, 0.45, 0.93)] + [brim(1, 0.0008)]), np.stack([brim(1, 0.0008), brim(0.985, 0.0032), brim(-0.03, 0.0036)]))
+    return [(at, n, triangles(q)) for at, n, q in (crown, button, brim)], line
 
 
 def helmet(skull):
@@ -1080,7 +1347,7 @@ def helmet(skull):
         start += len(at)
     at, normal, quads = (np.concatenate([p[k] for p in parts]) for k in range(3))
     normal[:smooth_[..., 0].size] = smooth_.reshape(-1, 3)
-    # The opening over the ear, dark, on the triangles of the shell.
+    # The opening over the ear, on the triangles of the shell.
     r = np.linspace(0, 2 * np.pi, 13)[:-1]
     y, z = np.r_[0, 0.0115 * np.sin(r)] + HEAD - 0.012, np.r_[0, 0.0115 * np.cos(r)] + 0.004
     side = outer[outer[..., 0] > 0.06]
@@ -1167,7 +1434,7 @@ def shoe(columns=36):
     thick = curve([-0.092, -0.03, 0.05, 0.11, 0.217], [0.031, 0.028, 0.022, 0.019, 0.018], z)
     rise = 0.013 * np.clip((z - 0.13) / 0.087, 0, 1) ** 2 + 0.005 * np.clip((-z - 0.06) / 0.032, 0, 1) ** 2
     loop = lambda out, y: np.stack([ring[:, 0] + outward[:, 0] * out, y, ring[:, 1] + outward[:, 1] * out], 1)
-    # From the ground up: the dark sole, a light layer above it, the ledge on which the upper stands.
+    # From the ground up: the sole, a layer above it, the ledge on which the upper stands.
     a, an, aq = tube(np.stack([loop(-0.0024, rise), loop(0.0026, rise + thick * 0.45), loop(0.0016, rise + thick * 0.95), loop(-0.0050, rise + thick + 0.0006)]))
     cap = np.array([[i, (columns - i) % columns, columns - i - 1, i + 1] for i in range(columns // 2)])
     cap = cap[:, ::-1] if np.cross(a[cap[4, 2]] - a[cap[4, 0]], a[cap[4, 3]] - a[cap[4, 1]])[1] > 0 else cap
@@ -1267,14 +1534,14 @@ def build():
     near = lambda p, body_, k: skinned[cKDTree(body_).query(p, k)[1]].mean(1)
     pieces = []
 
-    def add(p, n, faces, stuff, bones, when=0, give=0.0):
-        pieces.append(Piece(p, n, faces, stuff, bones, when, give))
+    def add(p, n, faces, stuff, bones, when=ALL, give=0.0, loose=None):
+        pieces.append(Piece(p, n, faces, stuff, bones, when, give, loose))
         return pieces[-1]
 
     def cloth(p, n, q, stuff, times=6, give=0.0, change=lambda s: None):
         s = smooth(near(p, final, 16), q, times)
         change(s)
-        piece = add(p, n, triangles(q), np.concatenate([stuff, stuff]), rig(p, s, joints), 0, give)
+        piece = add(p, n, triangles(q), np.concatenate([stuff, stuff]), rig(p, s, joints), ALL, give)
         # Less light gets into the valley of a fold than onto its ridge.
         piece.deep = np.einsum("ij,ij->i", smooth(piece.at, piece.faces, 5) - piece.at, piece.normal)
         return s
@@ -1463,7 +1730,7 @@ def build():
         return q
     # A flat band that lies on the cloth. Its last row is under the skin of the neck, so nobody looks into the jersey.
     top_ = line + [0, 0.0045, 0]
-    g, gn, gq = sheets(np.stack([laid(0.0150, 0.0125, 0.0005), laid(0.0142, 0.0118, 0.0036), laid(0.0055, 0.0045, 0.0050), top_]), np.stack([top_, line + inward * 0.0040 + [0, 0.0010, 0], line + inward * 0.020 - [0, 0.020, 0]]))
+    g, gn, gq = sheets(np.stack([laid(0.0150, 0.0125, 0.0005), laid(0.0142, 0.0118, 0.0036), laid(0.0055, 0.0045, 0.0050), top_]), np.stack([top_, line + inward * 0.0040 + [0, 0.0010, 0], line + inward * 0.027 - [0, 0.027, 0]]))
     if gn[len(line) // 4] @ inward[len(line) // 4] > 0:
         gn, gq = -gn, gq[:, ::-1]
     # Its edge is finer than a pixel. Lit as steep as it is, it would be a dashed dark line.
@@ -1491,32 +1758,41 @@ def build():
     low = ease((HEAD - 0.085 - p[:, 1]) / 0.012) * (away > hole_) * ((p[:, 2] < 0.03) | (p[:, 1] < HEAD - 0.12))
     p[:, [0, 2]] -= (low * (1 - hole_ / np.maximum(1e-9, away)))[:, None] * (p[:, [0, 2]] - core[[0, 2]])
     keep = (p[:, 1] > HEAD - SKULL - 0.075)[f].all(1) & ((away < 0.13) | (p[:, 1] > HEAD - 0.1))[f].all(1)
-    for chosen, goal, when in ((keep & ~hidden, 512, 0), (keep & hidden, 400, 1)):
+    panels, rim = cap()
+    deep = p[:, 1] > rim(np.arctan2(p[:, 0], p[:, 2] - 0.005)) + 0.008
+    for chosen, goal, when in ((keep & ~hidden, 512, ALL), (keep & hidden & ~deep[f].all(1), EAR, FIELDER)):
         names, g = np.unique(f[chosen], return_inverse=True)
         q = p[names]
         # Eyes and lips say the most, then the rest of the face.
         fine = [np.linalg.norm((q - spot) / size, axis=1) for spot, size in ((rest["eye"], [0.02, 0.016, 0.04]), ([0, HEAD - 0.063, 0.1], [0.033, 0.014, 0.04]))]
-        care = 1 + 7 * ease((q[:, 2] - 0.05) / 0.03) * ease((q[:, 1] - HEAD + 0.1) / 0.02) + 60 * ease(3 * (1.2 - np.min(fine, 0)))
+        care = 1 + 2 * ease((q[:, 2] - 0.05) / 0.03) * ease((q[:, 1] - HEAD + 0.1) / 0.02) + 6 * ease(3 * (1.2 - np.min(fine, 0)))
         a, g = simplify(q, g.reshape(-1, 3), goal, care=care)
         own = rig(a, s[names][cKDTree(q).query(a)[1]], joints)
         # At the collar the skin moves with it.
         same = ease(1 - neck(a) / 0.4)[:, None]
-        add(a, carried(a, q, n[names]), g, "skin", own + (collar.bones[cKDTree(collar.at).query(a)[1]] - own) * same, when, (0.5 * ease((neck(a) - 0.2) / 0.4) * ease((1.05 - neck(a)) / 0.3)) * (when == 0))
+        add(a, carried(a, q, n[names]), g, "skin", own + (collar.bones[cKDTree(collar.at).query(a)[1]] - own) * same, when, (0.5 * ease((neck(a) - 0.2) / 0.4) * ease((1.05 - neck(a)) / 0.3)) * (when == ALL))
     a, an, aq = shell
-    add(a, an, triangles(aq), "helmet", bones_of(len(a), head=1.0), 2)
-    add(hole[0], hole[1], hole[2], "sole", bones_of(len(hole[0]), head=1.0), 2)
+    add(a, an, triangles(aq), "helmet", bones_of(len(a), head=1.0), BATTER)
+    add(hole[0], hole[1], hole[2], "sole", bones_of(len(hole[0]), head=1.0), BATTER)
+
+    for a, an, faces in panels:
+        add(a, an, faces, "cap", bones_of(len(a), head=1.0), FIELDER)
 
     # Sleeve, glove with its cuff.
     a, an, aq, s = forearm(points, share, rest, joints, mats)
-    add(a, an, triangles(aq), "sleeve", rig(a, s, joints))
     ahead = DOWN["fore"]
     square = unit(ahead * (ELBOW @ ahead) - ELBOW)
     up, front_ = np.cos(LEAN) * square + np.sin(LEAN) * ahead, np.cos(LEAN) * ahead - np.sin(LEAN) * square
     grip = np.stack([np.cross(up, front_), up, front_])
     held = joints["wrist"] + ahead * PALM
     local = lambda v: (v - held) @ grip.T * 100 @ np.array([[1, 0, 0], [0, np.cos(LEAN), np.sin(LEAN)], [0, -np.sin(LEAN), np.cos(LEAN)]])
-    for a, an, faces, own in glove(local(a).reshape(-1, FOREARM, 3)):
-        add(held + a @ grip, an @ grip, faces, "glove", own)
+    arm = local(a).reshape(-1, FOREARM, 3)
+    # Its end stays inside the wrist, however far that bends.
+    end = a[-FOREARM:]
+    end += 0.8 * (end.mean(0) - end)
+    add(a, an, triangles(aq), "sleeve", rig(a, s, joints))
+    for a, an, faces, own in glove(arm):
+        add(held + a @ grip, an @ grip, faces, "glove", own, BATTER)
 
     # Shoe and sock.
     m = mats[foot]
@@ -1533,23 +1809,56 @@ def build():
     e = np.repeat([0, 0.4, 1], 12)
     add(a, an, triangles(aq), "sleeve", bones_of(len(a), shin2=1 - e, foot=e))
 
+    # In the field the hand goes on straight from the arm. What a glove leaves to be seen of the bare one, its wrist and its back, both sides have.
+    axes = np.stack([np.cross(square, ahead), square, ahead])
+    place, bend = lambda p: held + p @ axes * 0.01, lambda p: bones_of(len(p), **dict(zip(("fore4", "wrist1", "wrist2", "palm", "hand"), hats(p[:, 2], [-8.2, -7.4, -6.4, -5.4, -1]).T)))
+    p, n, faces, loose = bare_hand()
+    spots = (p[faces][:, None] * np.array([(i, k, 6 - i - k) for i in range(7) for k in range(7 - i)])[None, :, :, None] / 6).sum(2).reshape(-1, 3)
+    rows = np.array([around_wrist(arm, spots, *row) for row in SLEEVE_END])
+    # Below the hem it is thinner than the sleeve.
+    for q in (p, loose):
+        q[:, :2] -= (0.25 * ease((-8.25 - q[:, 2]) / 0.6))[:, None] * (q[:, :2] - rows[1, :, :2].mean(0))
+    a, an, aq = tube(rows[:3], rows[2:])
+    add(place(a), an @ axes, triangles(aq), "sleeve", bend(a), FIELDER)
+    parts, start = [], 0
+    for a, an, aq, stuff in fielding_glove():
+        parts.append((a, an, aq + start, np.repeat(stuff, len(aq))))
+        start += len(a)
+    a, an, aq, stuff = (np.concatenate(v) for v in zip(*parts))
+    # As large as a real one, some 29 cm from the heel to the tips.
+    a = [0, 0, -8] + 0.87 * (a - [0, 0, -8])
+    add(place(a), an @ axes, aq, stuff, bones_of(len(a), hand=1.0), FIRST)
+    seen = (p[faces, 2] < -5.4).any(1) | (p[faces, 2] < 0).all(1) & (n[faces, 0].sum(1) > 0.6)
+    add(place(p), n @ axes, faces, "skin", bend(p), np.where(seen, FIELDER, SECOND), 0.0, place(loose))
+
     # How much sky each corner sees past what is close to it and moves with it.
-    whole, faces, start = [], [], 0
-    for piece in pieces:
-        if piece.when != 1:
-            whole.append(piece.at)
-            faces.append(piece.faces + start)
-            start += len(piece.at)
     ways = sphere(160)
-    whole, faces = doubled(np.concatenate(whole), np.concatenate(faces))
-    normals = np.concatenate([piece.normal for piece in pieces])
-    free = sight(np.concatenate([piece.at for piece in pieces]), normals, whole, faces, ways, 0.004, 0.005, 0.16)
-    turned = np.maximum(0, normals @ ways.T)
-    light = 0.3 + 0.7 * (free * turned).sum(1) / turned.sum(1)
-    # Creases of the face are too fine for that.
-    for piece, part in zip(pieces, np.split(light, np.cumsum([len(piece.at) for piece in pieces])[:-1])):
-        if STUFFS[piece.stuff[0]] == "skin":
-            fine = sight(piece.at, piece.normal, *doubled(piece.at, piece.faces), ways, 0.0015, 0.0012, 0.03)
+    for kinds, near_ in (((ALL, BATTER), (ALL, BATTER)), ((FIELDER,), (ALL, FIELDER)), ((FIRST,), (ALL, FIELDER, FIRST)), ((SECOND,), (ALL, FIELDER, SECOND))):
+        whole, faces, start = [], [], 0
+        for piece in pieces:
+            if piece.when.max() in near_:
+                whole.append(piece.at)
+                faces.append(piece.faces + start)
+                start += len(piece.at)
+        whole, faces = np.concatenate(whole), np.concatenate(faces)
+        # The hands of the two sides are apart in the field.
+        whole, faces = doubled(whole, faces) if kinds[0] < FIRST else (whole, faces)
+        mine = [piece for piece in pieces if piece.when.max() in kinds]
+        normals = np.concatenate([piece.normal for piece in mine])
+        free = sight(np.concatenate([piece.at for piece in mine]), normals, whole, faces, ways, 0.004, 0.005, 0.16)
+        turned = np.maximum(0, normals @ ways.T)
+        light = 0.3 + 0.7 * (free * turned).sum(1) / turned.sum(1)
+        for piece, part in zip(mine, np.split(light, np.cumsum([len(piece.at) for piece in mine])[:-1])):
+            piece.light = part
+    # Where the ears go over into the skin that a helmet leaves free they are lit alike.
+    face, ears = (next(piece for piece in pieces if STUFFS[piece.stuff[0]] == "skin" and piece.when.max() == when) for when in (ALL, FIELDER))
+    far, near_ = cKDTree(face.at).query(ears.at)
+    ears.light += (face.light[near_] - ears.light) * np.exp(-far / 0.01)
+    # Creases of skin and leather are too fine for that.
+    for piece in pieces:
+        part = piece.light
+        if STUFFS[piece.stuff[0]] in ("skin", "leather"):
+            fine = sight(piece.at, piece.normal, *(doubled(piece.at, piece.faces) if piece.whole else (piece.at, piece.faces)), ways, 0.0015, 0.0012, 0.03)
             turned = np.maximum(0, piece.normal @ ways.T)
             part = part * np.clip(0.3 + (fine * turned).sum(1) / turned.sum(1), 0.7, 1)
             # Eyes and lips are darker than the skin around them.

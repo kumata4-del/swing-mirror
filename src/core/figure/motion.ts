@@ -19,6 +19,8 @@ export interface Trunk {
   neck: Keys
   /** Face: turn to the target, up. */
   face: Keys
+  /** Shoulder joints away from where the turn of the chest puts them: up and forward, front one first. */
+  blades: Keys
 }
 
 export const DEG = Math.PI / 180
@@ -82,6 +84,8 @@ export interface Body {
   head: V; face: Axes
   hip: [V, V]; knee: [V, V]; ankle: [V, V]; heel: [V, V]; ball: [V, V]; toe: [V, V]
   shoulder: [V, V]; elbow: [V, V]; wrist: [V, V]; hand: [V, V]
+  /** Where the elbows point, for arms that get so straight that their joints do not tell. */
+  point?: [V, V]
 }
 
 /** Hips, trunk, head and shoulders at one moment. `turn` is that of the hips. */
@@ -99,7 +103,8 @@ export function torso(c: Record<keyof Trunk, (t: number) => number[]>, t: number
   const faceSide: V = [Math.cos(yaw), 0, -Math.sin(yaw)]
   const face = { side: faceSide, up: cross(front, faceSide), front }
   const hip = [add(hips, mul(pelvis.side, 6.5)), sub(hips, mul(pelvis.side, 6.5))]
-  const shoulder = [add(neck, mul(chest.side, 11.5)), sub(neck, mul(chest.side, 11.5))]
+  const blades = c.blades(t)
+  const shoulder = [11.5, -11.5].map((side, i) => add(neck, add(mul(chest.side, side), add(mul(chest.up, blades[2 * i]), mul(chest.front, blades[2 * i + 1])))))
   return { hips, pelvis, neck, chest, head, face, turn, hip, shoulder }
 }
 
@@ -109,16 +114,20 @@ export function knee(hip: V, ankle: V, toes: number, turn: number, up = 0.15): V
   return bend(hip, ankle, 24.5, 24.6, [Math.sin(toward), up, Math.cos(toward)])
 }
 
-/** The foot turns and lifts its heel around its ball. The toes bend and stay on the ground. */
-export function foot(ball: V, turn: number, lift: number) {
-  const s = Math.sin(lift * DEG), c = Math.cos(lift * DEG), x = Math.sin(turn * DEG), z = Math.cos(turn * DEG)
-  const at = (along: number, up: number): V => [ball[0] + x * (along * c + up * s), ball[1] + up * c - along * s, ball[2] + z * (along * c + up * s)]
-  const toe = at(4.5, 0.5)
-  return { ball: at(0, 0.5), ankle: at(-6.7, 3.9), heel: at(-10.7, 0.5), toe: [toe[0], Math.max(0.5, toe[1]), toe[2]] as V }
+/** The foot turns, lifts its heel around its ball and rolls around its own length. The toes bend and stay on the ground, which is that high there. */
+export function foot(ball: V, turn: number, lift: number, roll = 0, ground = 0) {
+  const s = Math.sin(lift * DEG), c = Math.cos(lift * DEG), x = Math.sin(turn * DEG), z = Math.cos(turn * DEG), way: V = [x * c, -s, z * c]
+  const top = add(mul([x * s, c, z * s], Math.cos(roll * DEG)), mul([z, 0, -x], Math.sin(roll * DEG)))
+  const at = (along: number, up: number) => add(ball, add(mul(way, along), mul(top, up))), toe = at(4.5, 0.5)
+  return { ball: at(0, 0.5), ankle: at(-6.7, 3.9), heel: at(-10.7, 0.5), toe: [toe[0], Math.max(ground + 0.5, toe[1]), toe[2]] as V }
 }
 
 /** The camera, and how many metres tall the athlete in front of it is. */
-export interface Shot { size: number; away: number; zoom: number; x: number; y: number }
+export interface Shot {
+  size: number; away: number; zoom: number; x: number; y: number
+  /** How high the ground is at x and z, in metres, where it is not level. */
+  floor?: (x: number, z: number) => number
+}
 /** Height of the camera above the ground. */
 export const EYE = 1
 

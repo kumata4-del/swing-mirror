@@ -19,7 +19,7 @@ function film(clip: Clip, mirrored = false, pan = 0, flicker = 0): { shots: Shot
       ctx.fillRect(((b % 75) - 37) * 10 + width / 2 + (n - ids.length / 2) * pan, Math.floor(b / 75) * 10, 10, 10)
     }
     ctx.setTransform(mirrored ? -zoom : zoom, 0, 0, zoom, mirrored ? width : 0, 0)
-    clip.draw(ctx as unknown as Ctx, i, pan > 0)
+    clip.draw(ctx as unknown as Ctx, i, pan ? 'figure' : undefined)
     return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data).map(v => v * (1 + flicker * Math.sin(2.1 * n + 1)))
   })
   const track = { ...all, frames: ids.map(i => all.frames[i]) }
@@ -62,7 +62,7 @@ function letGo(clip: Clip, mirrored: boolean, then: 'legs' | 'shadow' | 'catcher
     ctx.fillRect(0, 0, width, height)
     if (k <= follow) {
       ctx.setTransform(mirrored ? -zoom : zoom, 0, 0, zoom, mirrored ? width : 0, 0)
-      clip.draw(ctx as unknown as Ctx, k * every, true)
+      clip.draw(ctx as unknown as Ctx, k * every, 'figure')
       return new Uint8ClampedArray(ctx.getImageData(0, 0, width, height).data)
     }
     ctx.fillStyle = '#a02030'
@@ -70,8 +70,8 @@ function letGo(clip: Clip, mirrored: boolean, then: 'legs' | 'shadow' | 'catcher
     ctx.fillStyle = '#0c1014'
     if (then === 'shadow') ctx.fillRect(at(24)[0] - 0.015 * tall, at(24)[1], 0.03 * tall, 0.46 * tall)
     for (const side of [0, 1]) {
-      line('#e8e6df', 0.085, 23 + side, 25 + side)
-      line('#e8e6df', 0.07, 25 + side, 27 + side)
+      line('#c4c4c4', 0.085, 23 + side, 25 + side)
+      line('#c4c4c4', 0.07, 25 + side, 27 + side)
     }
     line('#1d2740', 0.09, 11, 12, 24, 23, 11)
     for (const side of [0, 1]) line('#1d2740', 0.035, 11 + side, 13 + side, 15 + side)

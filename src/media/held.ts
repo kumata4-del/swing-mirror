@@ -235,7 +235,8 @@ export async function findHeld(shots: Shots, track: Track, { phases, facing: { d
   const own = sure.map((yes, k) => yes && ((k >= from && k <= to) || (long[k] <= most && !gone(k) && !hidden(k))))
   // What shows up long after it was lost from sight is something else.
   for (let k = to + 1, last = t[to]; k < count; k++) {
-    own[k] &&= t[k] - last < 0.2
+    // Six frames of 30 a second are that long, however the times are rounded.
+    own[k] &&= t[k] - last < 0.199
     if (own[k]) last = t[k]
   }
   return lines.map((l, k) => ({ ...l, sure: own[k] }))

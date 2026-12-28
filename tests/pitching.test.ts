@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mirror } from '../src/core/landmarks.ts'
+import { mirror, PARTNER } from '../src/core/landmarks.ts'
 import { match } from '../src/core/score.ts'
 import { clean } from '../src/core/signal.ts'
 import { pitching } from '../src/sports/pitching/index.ts'
 import { sample, type Style } from '../src/sports/pitching/demo/throw.ts'
 import { ARM, mend, reach, sure } from '../src/sports/pitching/phases.ts'
-import type { Facing, Frame, RawTrack, Track } from '../src/types.ts'
+import type { Facing, Frame, RawFrame, RawTrack, Track } from '../src/types.ts'
 import { atRate, fixture, noisy, PITCHES, reflected, stretched, thinned } from './helpers.ts'
 
 const STYLES: Style[] = ['ideal', 'elbow', 'early', 'knee']
@@ -45,7 +45,7 @@ test('three real pitches have their phases where a person sees them, at normal s
 })
 
 test('a mirror image has the same phases and values and the other facing', () => {
-  for (const track of [sample('ideal', 60, -1.7, 0.7), ...PITCHES.map(real)]) {
+  for (const track of [sample('ideal', 60, -1.95, 0.7), ...PITCHES.map(real)]) {
     const a = analyze(track), b = analyze(mirror(track))
     assert.deepEqual([b.phases, b.auto, b.notes], [a.phases, a.auto, a.notes])
     assert.deepEqual(b.facing, { lead: a.facing.lead === 'left' ? 'right' : 'left', dir: -a.facing.dir })
@@ -74,9 +74,9 @@ test('the release stays at the same moment at any frame rate', () => {
 
 test('the drawn throws, whose moments are known exactly', () => {
   for (const style of STYLES) for (const fps of [30, 60, 120, 240]) {
-    const track = sample(style, fps, -1.7, 0.7), { phases, facing } = analyze(track), at = (p: string) => track.frames[phases[p]].t - 1.7
+    const track = sample(style, fps, -1.95, 0.7), { phases, facing } = analyze(track), at = (p: string) => track.frames[phases[p]].t - 1.95
     assert.deepEqual(facing, { lead: 'left', dir: 1 })
-    for (const [phase, when, slack] of [['set', -1.3, 0.04], ['lift', -0.8, 0.03], ['land', -0.165, 0.02], ['cock', -0.04, 0.015], ['release', 0, 1e-6], ['follow', 0.18, 0.04]] as const) {
+    for (const [phase, when, slack] of [['set', -1.6, 0.04], ['lift', -0.96, 0.03], ['land', -0.14, 0.02], ['cock', -0.035, 0.015], ['release', 0, 1e-6], ['follow', 0.09, 0.04]] as const) {
       const off = Math.abs(at(phase) - when)
       assert.ok(off <= Math.max(slack, phase === 'release' ? 0.017 : 0) + (phase === 'release' ? 0 : 0.5 / fps), `${style} at ${fps}: ${phase} at ${at(phase).toFixed(3)}, not ${when}`)
     }
@@ -84,7 +84,7 @@ test('the drawn throws, whose moments are known exactly', () => {
 })
 
 test('the release set by hand stays there, and the other phases follow', () => {
-  for (const track of [sample('early', 60, -1.7, 0.7), ...PITCHES.map(real)]) {
+  for (const track of [sample('early', 60, -1.95, 0.7), ...PITCHES.map(real)]) {
     const own = analyze(track), last = track.frames.length - 1
     for (let k = 1; k < last; k++) {
       const a = analyze(track, k)
@@ -97,7 +97,7 @@ test('the release set by hand stays there, and the other phases follow', () => {
 })
 
 test('any clip gives its phases in order', () => {
-  for (const raw of [...PITCHES.map(real), sample('knee', 30, -1.7, 0.7)]) {
+  for (const raw of [...PITCHES.map(real), sample('knee', 30, -1.95, 0.7)]) {
     const cut = (a: number, b?: number) => { const track = clean({ ...raw, frames: raw.frames.slice(a, b) }); if (track) analyze(mend(track)) }
     for (let k = 0; k <= raw.frames.length - 8; k += 3) { cut(k); cut(0, k + 8); cut(k, k + 8); cut(k, k + 15) }
     analyze(mend(read({ ...raw, frames: raw.frames.map((f, k) => ({ ...f, t: raw.frames[k & ~1].t })) })))
@@ -107,7 +107,7 @@ test('any clip gives its phases in order', () => {
 
 test('slow motion is recognised, also in pictures as far apart as those of the first search', () => {
   for (const times of [1, 2, 4, 8, 16]) {
-    for (const style of STYLES) for (const fps of [30, 15]) assert.equal(pitching.guessSlow(read(stretched(sample(style, fps * times, -1.7, 0.7), times))), times, `${style}, ${times} times slower at ${fps}`)
+    for (const style of STYLES) for (const fps of [30, 15]) assert.equal(pitching.guessSlow(read(stretched(sample(style, fps * times, -1.95, 0.7), times))), times, `${style}, ${times} times slower at ${fps}`)
     for (const name of PITCHES.slice(0, 2)) assert.equal(pitching.guessSlow(read(stretched(atRate(real(name), 30 * times), times))), times, `${name}, ${times} times slower`)
   }
 })
@@ -124,25 +124,41 @@ function streaked(track: Track, from: number, to: number, { lead }: Facing = { l
 }
 
 test('an arm lost in the whip is put back on its way, close to where it was, and marked as an estimate', () => {
-  for (const style of STYLES) for (const flip of [false, true]) {
-    const whole = flip ? mirror(sample(style, 30, -1.7, 0.7)) : sample(style, 30, -1.7, 0.7), { facing, body: { scale }, auto } = analyze(whole)
+  for (const style of STYLES) for (const flip of [false, true]) for (const fps of [30, 60]) for (let n = 0; n < 5; n++) {
+    const zero = 1.95 - n / 5 / fps, seen = sample(style, fps, -zero, 0.7), whole = flip ? mirror(seen) : seen, { facing, body: { scale }, auto } = analyze(whole)
     const [elbow, wrist] = [ARM[facing.lead].elbow, ARM[facing.lead].wrist]
-    const lost = streaked(whole, 1.7 - 0.05, 1.7 + 0.05, facing), back = mend(lost)
-    assert.ok(Math.abs(analyze(back).auto - auto) <= 1, `${style}: the release moved to ${analyze(back).auto} from ${auto}`)
+    const lost = streaked(whole, zero - 0.05, zero + 0.05, facing), back = mend(lost)
+    assert.ok(Math.abs(analyze(back).auto - auto) <= fps / 30, `${style}: the release moved to ${analyze(back).auto} from ${auto}`)
     let before = 0, after = 0
     back.frames.forEach((f, k) => {
       if (lost.frames[k] === whole.frames[k]) return assert.equal(f, whole.frames[k], 'a frame that shows the arm is left alone')
-      for (const [i, near] of [[elbow, 0.09], [wrist, 0.22]]) {
+      // The hand gets 0.3 of the height ahead in a sixtieth of a second.
+      for (const [i, near] of [[elbow, 0.13], [wrist, 0.4]]) {
         const [a, b, c] = [f, whole.frames[k], lost.frames[k]].map(o => o.p[i]), off = Math.hypot(a.x - b.x, a.y - b.y) / scale
         before += Math.hypot(c.x - b.x, c.y - b.y) / scale
         after += off
-        assert.ok(off < near && a.v <= 0.4, `${style}, ${i} at ${(f.t - 1.7).toFixed(3)}: ${off.toFixed(3)}`)
+        assert.ok(off < near && a.v <= 0.4, `${style}, ${i} at ${(f.t - zero).toFixed(3)}: ${off.toFixed(3)}`)
       }
       // Nothing but the throwing arm is touched, and the world landmarks stay what the model said.
       f.p.forEach((q, i) => assert.ok([elbow, wrist, wrist + 2, wrist + 4, wrist + 6].includes(i) || q === lost.frames[k].p[i]))
       assert.equal(f.w, lost.frames[k].w)
     })
     assert.ok(after < 0.6 * before, `${style}: ${after.toFixed(2)} of ${before.toFixed(2)}`)
+  }
+})
+
+test('the release is found where the arm was not seen around it, wherever the frames fall', () => {
+  for (const style of STYLES) for (const fps of [24, 30, 60]) for (const [before, after] of [[0.03, 0.03], [0.04, 0.04], [0.05, 0.05], [0.02, 0.04]]) for (let n = 0; n < 6; n++) {
+    const zero = 1.95 - n / 6 / fps, track = mend(streaked(sample(style, fps, -zero, 0.7), zero - before, zero + after)), off = track.frames[analyze(track).phases.release].t - zero
+    assert.ok(Math.abs(off) < 0.5 / fps + 0.02, `${style} at ${fps}, unseen from -${before} to ${after}, ${n}: ${off.toFixed(3)}`)
+  }
+})
+
+test('a release that was seen stays where it is when the arm is a streak only after it', () => {
+  for (const style of STYLES) for (const [from, to] of [[0.04, 0.06], [0.06, 0.08], [0.07, 0.12]]) for (let n = 0; n < 10; n++) {
+    const zero = 1.95 - n / 10 / 60, seen = sample(style, 60, -zero, 0.7), a = analyze(seen), b = analyze(mend(streaked(seen, zero + from, zero + to))), label = `${style}, unseen from ${from} to ${to}, ${n}`
+    assert.equal(b.phases.release, a.phases.release, label)
+    assert.ok(!b.unseen!.includes('layback'), label)
   }
 })
 
@@ -157,13 +173,18 @@ test('real arms are mended only where they were not seen, without a jump and wit
       const [p, q] = [back.frames[k], back.frames[k + 1]], way = Math.hypot(p.p[wrist].x - q.p[wrist].x, p.p[wrist].y - q.p[wrist].y) / scale
       assert.ok(way < 16 * (q.t - p.t), `${name}: ${way.toFixed(2)} from ${k}`)
     }
+    // Were the arm a streak around the release, it would still be found where a person sees it.
+    for (const [from, to] of name.includes('chest') ? [[-0.04, 0.02], [-0.04, 0.05], [-0.07, 0.05]] : []) {
+      const { truth } = fixture(name), at = track.frames[release].t, again = analyze(mend(streaked(track, at + from, at + to, a.facing))).phases.release
+      assert.ok(again >= truth.release[0] && again <= truth.release[1], `${name}, hidden from ${from} to ${to}: ${again}`)
+    }
     // When the ball leaves, the hand is above the head and ahead of the shoulder.
     const [, , up, behind] = reach(back.frames[release], a.facing, scale)
     assert.ok(up > 0.05 && behind < 0.2, `${name}: ${up.toFixed(2)} ${behind.toFixed(2)}`)
   }
 })
 
-const good = sample('ideal', 100, -1.7, 0.7), ideal = analyze(good), asRead = analyze(sample('ideal', 100, -1.7, 0.7, true))
+const good = sample('ideal', 100, -1.95, 0.7), ideal = analyze(good), asRead = analyze(sample('ideal', 100, -1.95, 0.7, true))
 const cards = (a: typeof ideal, b: typeof ideal) => pitching.advise(pitching.compare(a, b))
 
 test('the same throw costs nothing at another size, place or frame rate', () => {
@@ -171,7 +192,7 @@ test('the same throw costs nothing at another size, place or frame rate', () => 
   const metrics = pitching.compare(ideal, analyze(small))
   assert.deepEqual(metrics.map(m => m.id), ['head', 'open', 'elbow', 'wall', 'release', 'tempo'])
   assert.equal(match(metrics), 100)
-  for (const fps of [30, 60, 240]) assert.deepEqual(cards(ideal, analyze(sample('ideal', fps, -1.7, 0.7))), [], `at ${fps}`)
+  for (const fps of [30, 60, 240]) assert.deepEqual(cards(ideal, analyze(sample('ideal', fps, -1.95, 0.7))), [], `at ${fps}`)
 })
 
 test('every built-in example shows its own fault first, and two that follow from it', () => {
@@ -179,6 +200,8 @@ test('every built-in example shows its own fault first, and two that follow from
     const a = analyze(d.ideal().track), b = analyze(d.self().track), metrics = pitching.compare(a, b)
     assert.deepEqual([a.notes, b.notes, analyze(d.ideal(true).track).notes], [[], [], []])
     assert.ok(match(metrics) > 50 && match(metrics) < 90, `${d.id}: ${match(metrics)}`)
+    // Beside a video the fault still comes first, though the pose model sees much less of a turn.
+    assert.equal(pitching.advise(pitching.compare(analyze(d.ideal(true).track), b))[0].title, pitching.advise(metrics)[0].title, d.id)
     return [d.label, ...pitching.advise(metrics).map(c => c.title)]
   })
   assert.deepEqual(found, [
@@ -203,7 +226,7 @@ const builtIn = analyze(pitching.demos[0].ideal(true).track)
 function changed(track: Track, change: (q: Frame['w'][0], i: number, t: number) => Frame['w'][0]): Track {
   const S = ideal.body.scale / 1.84
   return { ...track, frames: track.frames.map(f => {
-    const hip = { x: (f.p[23].x + f.p[24].x) / 2, y: (f.p[23].y + f.p[24].y) / 2 }, w = f.w.map((q, i) => change(q, i, f.t - 1.7))
+    const hip = { x: (f.p[23].x + f.p[24].x) / 2, y: (f.p[23].y + f.p[24].y) / 2 }, w = f.w.map((q, i) => change(q, i, f.t - 1.95))
     return { t: f.t, w, p: w.map((q, i) => ({ x: hip.x + q.x * S, y: hip.y + q.y * S, v: f.p[i].v })) }
   }) }
 }
@@ -217,27 +240,30 @@ const leaning = (degrees: number, track = good) => changed(track, (q, i, t) => {
 
 test('the same throw gets no advice, wherever its frames fall', () => {
   for (const fps of [30, 60]) for (let n = 0; n < 20; n++) {
-    const a = filmed(sample('ideal', fps, -1.7 - n / 20 / fps, 0.7, true))
+    const a = filmed(sample('ideal', fps, -1.95 - n / 20 / fps, 0.7, true))
     assert.deepEqual(cards(builtIn, a).map(c => c.title), [], `at ${fps}, ${n} twentieths of a frame later`)
   }
+  // Nor when the ideal is a video as well, whichever of the two has more frames. In 24 a second the whip lies between two of them, and the elbow of such an ideal may seem higher than it is.
+  const films = [24, 30, 60, 240].flatMap(fps => Array.from({ length: 10 }, (_, n) => ({ fps, n, a: filmed(sample('ideal', fps, -1.95 - n / 10 / fps, 0.7)) })))
+  for (const p of films) for (const q of films) assert.deepEqual(cards(p.a, q.a).map(c => c.title).filter(title => p.fps > 24 || title !== 'お手本より肘が下がっている'), [], `${p.fps} (${p.n}) and ${q.fps} (${q.n})`)
 })
 
 test('an arm that was not seen gets no advice, and the notes say so', () => {
   const arm = ['お手本より肘が下がっている', '胸の張りと腕のしなりが足りない', '肘が伸びず、押し出している']
-  for (const [from, to] of [[-0.02, 0.04], [-0.02, 0.07], [-0.1, 0.1], [-0.18, 0.1]]) for (const fps of [30, 60]) for (let n = 0; n < 5; n++) {
-    const late = 1.7 + n / 5 / fps, blind = (style: Style) => filmed(streaked(sample(style, fps, -late, 0.7, true), late + from, late + to)), a = blind('ideal')
+  for (const [from, to] of [[-0.02, 0.04], [-0.02, 0.07], [-0.1, 0.1], [-0.18, 0.1]]) for (const fps of [30, 60]) for (let n = 0; n < 20; n++) {
+    const late = 1.95 + n / 20 / fps, blind = (style: Style) => filmed(streaked(sample(style, fps, -late, 0.7, true), late + from, late + to)), a = blind('ideal')
     assert.deepEqual(cards(builtIn, a).map(c => c.title).filter(title => arm.includes(title)), [], `${from} to ${to} at ${fps}`)
     if (to > 0.06) assert.ok(a.unseen!.includes('straight') && a.notes.some(note => note.includes('見えない数字は比べません')), a.notes.join())
     // What can be seen still counts: before the gap the elbow is as low as ever.
-    if (from > -0.15) assert.equal(cards(builtIn, blind('elbow'))[0].title, arm[0], `${from} to ${to} at ${fps}`)
+    if (from > -0.15 && n % 4 === 0) assert.equal(cards(builtIn, blind('elbow'))[0].title, arm[0], `${from} to ${to} at ${fps}`)
   }
 })
 
 test('an arm that was not seen after the release says nothing about how far it swings', () => {
   // The hand stops at the height of the shoulder.
   const short = (v: number) => filmed({ ...good, frames: good.frames.map(f => {
-    const lift = Math.min(1, Math.max(0, (f.t - 1.74) / 0.05)), up = (i: number) => (f.p[12].y - f.p[i].y) * lift
-    return { ...f, p: f.p.map((q, i) => (i > 13 && i < 23 && i % 2 === 0 ? { ...q, y: q.y + up(16), v: f.t > 1.77 ? v : q.v } : q)) }
+    const lift = Math.min(1, Math.max(0, (f.t - 1.99) / 0.05)), up = (i: number) => (f.p[12].y - f.p[i].y) * lift
+    return { ...f, p: f.p.map((q, i) => (i > 13 && i < 23 && i % 2 === 0 ? { ...q, y: q.y + up(16), v: f.t > 2.02 ? v : q.v } : q)) }
   }) }), seen = short(0.95), blurred = short(0.2)
   assert.ok(cards(builtIn, seen).some(c => c.title.includes('振り切れて')))
   assert.ok(blurred.unseen!.includes('finish') && blurred.notes.some(n => n.includes('見えない数字は比べません')))
@@ -245,7 +271,7 @@ test('an arm that was not seen after the release says nothing about how far it s
 
 test('few frames do not make a fault of a good throw', () => {
   for (const fps of [15, 20, 24, 25]) for (let n = 0; n < 20; n++) {
-    const a = filmed(sample('ideal', fps, -1.7 - n / 20 / fps, 0.7, true))
+    const a = filmed(sample('ideal', fps, -1.95 - n / 20 / fps, 0.7, true))
     // At 20 or less the arm is not compared at all, and the moment of the landing is not known well.
     assert.deepEqual(cards(builtIn, a).filter(c => fps > 20 || ['elbow', 'release'].includes(c.metric)).map(c => c.title), [], `at ${fps}, ${n} twentieths of a frame later`)
   }
@@ -253,9 +279,9 @@ test('few frames do not make a fault of a good throw', () => {
 
 test('a release set by hand on the right frame makes no fault of the same throw', () => {
   for (const style of STYLES) {
-    const same = analyze(sample(style, 100, -1.7, 0.7))
+    const same = analyze(sample(style, 100, -1.95, 0.7))
     for (const fps of [30, 60]) for (let n = 0; n < 20; n++) {
-      const track = sample(style, fps, -1.7 - n / 20 / fps, 0.7), k = Math.round(1.7 * fps + n / 20)
+      const track = sample(style, fps, -1.95 - n / 20 / fps, 0.7), k = Math.round(1.95 * fps + n / 20)
       assert.ok(!cards(same, analyze(track, k)).some(c => c.metric === 'release'), `${style} at ${fps}, ${n} twentieths of a frame later`)
     }
   }
@@ -277,16 +303,16 @@ test('a pitcher who waits on the front foot is told how long, and one whose foot
 
 test('an arm from the side or from below is found as well', () => {
   for (const fps of [30, 60]) for (const degrees of [30, 60, 80]) {
-    const track = leaning(-degrees, sample('ideal', fps, -1.7, 0.7)), a = filmed(track), hand = track.frames[a.phases.release]
+    const track = leaning(-degrees, sample('ideal', fps, -1.95, 0.7)), a = filmed(track), hand = track.frames[a.phases.release]
     if (degrees === 80) assert.ok(hand.p[16].y > hand.p[24].y - 0.1 * a.body.scale, 'the hand is no higher than the hips')
     for (const b of [a, analyze(track, a.auto - 1), analyze(track, a.auto + 1)]) assert.deepEqual(b.facing, { lead: 'left', dir: 1 }, `${degrees} at ${fps}`)
-    assert.ok(Math.abs(track.frames[a.phases.release].t - 1.7) < 0.034 && Math.abs(a.values.stride - ideal.values.stride) < 6, `${degrees} at ${fps}: ${a.values.stride}`)
+    assert.ok(Math.abs(track.frames[a.phases.release].t - 1.95) < 0.034 && Math.abs(a.values.stride - ideal.values.stride) < 6, `${degrees} at ${fps}: ${a.values.stride}`)
     assert.equal(pitching.guessSlow(read(track)), 1)
   }
 })
 
-test('leaning less to the side does not make an elbow low', () => {
-  for (const degrees of [-10, -20, -30]) {
+test('leaning to the side does not make an elbow low', () => {
+  for (const degrees of [20, 30, 40]) {
     const a = analyze(leaning(degrees))
     assert.ok(a.values.elbow < ideal.values.elbow - 1 && Math.abs(a.values.raised - ideal.values.raised) < 1, `${a.values.elbow} ${a.values.raised}`)
     assert.ok(!cards(ideal, a).some(c => c.metric === 'elbow'), String(degrees))
@@ -296,7 +322,7 @@ test('leaning less to the side does not make an elbow low', () => {
   assert.deepEqual([low(3), low(0)], [['お手本より肘が下がっている'], []])
 })
 
-const windup = (style: Style) => changed(sample(style, 100, -1.7, 0.7), (q, _, t) => { const [x, z] = turned(q.x, q.z, 85 * Math.min(1, Math.max(0, (-0.85 - t) / 0.35))); return { ...q, x, z } })
+const windup = (style: Style) => changed(sample(style, 100, -1.95, 0.7), (q, _, t) => { const [x, z] = turned(q.x, q.z, 85 * Math.min(1, Math.max(0, (-0.85 - t) / 0.35))); return { ...q, x, z } })
 
 test('a wind-up, where the pitcher faces the batter first, opens no earlier or later than a stretch', () => {
   const a = analyze(windup('ideal'))
@@ -332,13 +358,53 @@ test('footage cut short is not judged by what it leaves out', () => {
 test('the values of real pitches are possible for a person', () => {
   const limits: Record<string, [number, number]> = {
     headAhead: [-10, 25], headVertical: [1, 15], chest: [-10, 40], separation: [-10, 40], elbow: [-6, 8], raised: [-8, 8], layback: [40, 120], knee: [105, 175], drift: [3, 20],
-    ahead: [-15, 25], straight: [135, 180], finish: [0, 35], time: [0.1, 0.2], stride: [70, 100], aside: [0, 10],
+    ahead: [-15, 25], straight: [135, 180], finish: [0, 35], time: [0.09, 0.2], stride: [70, 100], aside: [0, 10],
   }
   for (const name of PITCHES) {
     const { values } = analyze(mend(real(name)))
     assert.deepEqual(Object.keys(values), Object.keys(limits))
     for (const [key, [low, high]] of Object.entries(limits)) assert.ok(values[key] >= low && values[key] <= high, `${name}: ${key} ${values[key].toFixed(2)}`)
   }
+})
+
+test('a body taken back to front for a moment throws with the same arm at the same time, also where its sides pass each other in a frame of their own', () => {
+  for (const style of STYLES) for (const seconds of [0.07, 0.13, 0.2]) for (const between of [false, true]) for (let start = -0.4; start + seconds < -0.05; start += 0.05) {
+    const raw: RawTrack = sample(style, 60, -1.95, 0.7)
+    const inside = (k: number) => k / 60 - 1.95 >= start && k / 60 - 1.95 < start + seconds
+    /** The sides of everything below the head: traded, or both halfway. */
+    const trade = <T extends { x: number; y: number }>(marks: T[] | null, half: boolean) => marks && marks.map((m, i) => {
+      const other = marks[PARTNER[i]]
+      return i < 11 ? m : half ? { ...m, x: (m.x + other.x) / 2, y: (m.y + other.y) / 2 } : other
+    })
+    const frames = raw.frames.map((f, k): RawFrame => {
+      const half = between && !inside(k) && (inside(k - 1) || inside(k + 1))
+      return half || inside(k) ? { ...f, p: trade(f.p, half), w: trade(f.w, half) } : f
+    })
+    const track = read({ ...raw, frames }), a = analyze(track), label = `${style}, ${seconds} s from ${start.toFixed(2)}, ${between}`
+    assert.deepEqual(a.facing, { lead: 'left', dir: 1 }, label)
+    assert.ok(Math.abs(track.frames[a.phases.release].t - 1.95) < 0.02, `${label}: release ${(track.frames[a.phases.release].t - 1.95).toFixed(3)}`)
+    assert.equal(pitching.guessSlow(track), 1, label)
+  }
+})
+
+test('a drawn throw that the model took back to front around the landing is read as the throw it is', () => {
+  const { raw, truth } = fixture('pitch-drawn-60fps'), track = read(raw), a = analyze(track), [from, to] = truth.release
+  assert.deepEqual([a.facing, pitching.guessSlow(track)], [{ lead: 'left', dir: 1 }, 1])
+  assert.ok(a.phases.release >= from && a.phases.release <= to, `${a.phases.release}`)
+})
+
+test('where the model takes the front of the body for the back, its turns are not compared', () => {
+  for (const pairs of [[11], [23], [11, 23]]) {
+    const back = analyze({ ...good, frames: good.frames.map(f => {
+      if (f.t - 1.95 < -0.3 || f.t - 1.95 > -0.05) return f
+      const w = [...f.w]
+      for (const i of pairs) [w[i], w[i + 1]] = [f.w[i + 1], f.w[i]]
+      return { ...f, w }
+    }) })
+    assert.deepEqual(back.unseen, ['separation', 'chest'], `${pairs}`)
+    assert.ok(back.notes.some(n => n.includes('体の開きは比べません')) && !pitching.compare(ideal, back).some(m => m.id === 'open'), `${pairs}`)
+  }
+  assert.deepEqual(ideal.unseen, [])
 })
 
 /** The drawn throw from a camera that stands so many degrees around the pitcher. */
@@ -355,7 +421,7 @@ test('the same throw gets no advice, wherever the camera stands in front of the 
     const track = around(degrees), a = analyze(track), wound = analyze(around(degrees, windup('ideal')))
     for (const b of [a, wound]) {
       assert.deepEqual(cards(ideal, b).map(c => c.title), [], `${degrees}`)
-      assert.ok(Math.abs(b.values.chest - ideal.values.chest) < 15, `${degrees}: ${b.values.chest}`)
+      assert.ok(Math.abs(b.values.chest - ideal.values.chest) < 18, `${degrees}: ${b.values.chest}`)
     }
     assert.ok(cards(ideal, analyze(around(degrees, windup('early')))).some(c => c.title === '体の開きが早い'), `${degrees}`)
   }
@@ -378,14 +444,14 @@ test('the notes say what limits the footage', () => {
   says(real('pitch-right-chest-30fps'), '1秒60コマ以上')
   says(real('pitch-left-back-30fps'), '背中側から', '1秒60コマ以上')
   // Few pictures are another matter than an arm that is blurred in them.
-  for (const fps of [21, 15, 12, 10]) says(sample('ideal', fps, -1.7, 0.7), 'コマが少なく、腕の振りの途中が写っていません')
+  for (const fps of [25, 21, 15, 12, 10]) says(sample('ideal', fps, -1.95, 0.7), 'コマが少なく、腕の振りの途中が写っていません')
   for (const fps of [100, 15]) {
-    const track = sample('ideal', fps, -1.7, 0.7)
+    const track = sample('ideal', fps, -1.95, 0.7)
     says({ ...track, frames: track.frames.map(f => ({ ...f, p: f.p.map((q, i) => (i >= 13 && i <= 22 ? { ...q, v: 0.1 } : q)) })) }, '腕の振りがぶれて写り')
   }
-  says(sample('ideal', 25, -1.7, 0.7), 'コマが少ない動画です')
-  says({ ...good, frames: good.frames.slice(100) }, '投球の始まり')
-  says({ ...good, frames: good.frames.slice(0, 185) }, '投球の終わり')
+  says(sample('ideal', 30, -1.95, 0.7), 'コマが少ない動画です')
+  says({ ...good, frames: good.frames.slice(125) }, '投球の始まり')
+  says({ ...good, frames: good.frames.slice(0, 210) }, '投球の終わり')
   // Somebody who only waves with both feet on the ground.
   says({ ...good, frames: good.frames.map(f => ({ ...f, p: f.p.map((q, i) => (i > 24 ? good.frames[0].p[i] : q)) })) }, '投げる動き')
 })

@@ -8,8 +8,8 @@ const DEG = 180 / Math.PI
 const average = (x: number[]) => x.reduce((sum, v) => sum + v, 0) / x.length
 const range = (x: number[]) => Math.max(...x) - Math.min(...x)
 
-/** Raw values in the units shown to people: percent of standing height, degrees, seconds. The standing height is `scale` pixels or `tall` metres. `unseen`: those that this footage does not show. `blurred`: the frames do not show the arm. `few`: they are too far apart for it. */
-export function measure(track: Track, pitch: Pitch, scale: number, tall: number, origin: XY[]): Required<Pick<Analysis, 'values' | 'unseen'>> & { blurred: boolean; few: boolean } {
+/** Raw values in the units shown to people: percent of standing height, degrees, seconds. The standing height is `scale` pixels or `tall` metres. `unseen`: those that this footage does not show. `blurred`: the frames do not show the arm. `few`: they are too far apart for it. `turned`: the model took the front of the body for the back. */
+export function measure(track: Track, pitch: Pitch, scale: number, tall: number, origin: XY[]): Required<Pick<Analysis, 'values' | 'unseen'>> & { blurred: boolean; few: boolean; turned: boolean } {
   const { frames } = track, t = frames.map(f => f.t)
   const { facing, set, land, cock, release, follow, at, planted } = pitch, { lead, dir } = facing
   const chestSide = fromChest(facing) ? 1 : -1, arm = ARM[lead]
@@ -28,9 +28,11 @@ export function measure(track: Track, pitch: Pitch, scale: number, tall: number,
 
   /** Seen from above: 0 along the line to the target, 90 when the front of the body looks at it. From the world landmarks alone, which agree with each other. */
   const turn = (i: number) => frames.map(({ w }) => Math.atan2(chestSide * (w[i + front].z - w[i + rear].z), dir * (w[i + front].x - w[i + rear].x)) * DEG)
+  /** From one direction to another, the short way round. */
+  const way = (from: number, to: number) => ((to - from + 540) % 360) - 180
   const around = (x: number[], k: number, width: number) => {
     const [a, b] = span(t, t[k] - width, t[k] + width)
-    return average(x.slice(a, b + 1))
+    return x[k] + average(x.slice(a, b + 1).map(v => way(x[k], v)))
   }
   const chest = turn(11), chestThen = around(chest, land, 0.03), chestFirst = around(chest, set, 0.1)
 
@@ -63,13 +65,13 @@ export function measure(track: Track, pitch: Pitch, scale: number, tall: number,
 
   const aside = Math.atan2((Math.abs(feet('z')) * 100) / tall, Math.abs(step[land].x - stand[land].x)) * DEG
   // From a wind-up the pitcher faces the batter first, and only turns sideways on the way up. So the more the chest is off that line at first, the less it counts.
-  const off = chestFirst - sideways, first = sideways + off * Math.min(1, Math.max(0, (50 - Math.abs(off)) / 30))
+  const off = way(sideways, chestFirst), first = sideways + off * Math.min(1, Math.max(0, (40 - Math.abs(off)) / 30))
 
   const values = {
     headAhead: head[land].x,
     headVertical: range(during(headUp, land, release)),
-    chest: chestThen - first,
-    separation: around(turn(23), land, 0.03) - chestThen,
+    chest: way(first, chestThen),
+    separation: way(chestThen, around(turn(23), land, 0.03)),
     // Along the trunk, which lies in the picture plane: the line of the shoulders itself points at the camera when the ball leaves.
     elbow,
     // Above the line of the shoulders itself, with the depth the model guesses.
@@ -84,15 +86,17 @@ export function measure(track: Track, pitch: Pitch, scale: number, tall: number,
     stride: step[land].x - stand[land].x,
     aside,
   }
-  // The forearm whips around within a tenth of a second.
-  const few = (t[t.length - 1] - t[0]) / (t.length - 1) > 0.045 || !filmed.length, lost = !planted, over = ends(track, pitch)
-  const dim = { elbow: !throwing.length, layback: !shows(cock) || during(every, cock, release).filter(shows).length * 2 <= release - cock, ahead: !shows(release), finish: !shows(follow) }
+  // The forearm whips around within a tenth of a second, and lies back the furthest for a fiftieth.
+  const apart = (t[t.length - 1] - t[0]) / (t.length - 1), few = apart > 0.045 || !filmed.length, lost = !planted, over = ends(track, pitch)
+  // Nobody's hips and chest get that far apart.
+  const turned = !lost && (Math.abs(values.separation) > 90 || Math.abs(values.chest) > 120)
+  const dim = { elbow: !throwing.length, layback: !shows(cock) || !shows(cock + 1) || during(every, cock, release).filter(shows).length * 2 <= release - cock, ahead: !shows(release), finish: !shows(follow) }
   const missing: Record<string, boolean> = {
-    headAhead: lost, headVertical: lost, separation: lost, drift: lost, time: lost, chest: lost || starts(track, pitch), stride: lost || aside > ASIDE,
-    elbow: dim.elbow, layback: few || dim.layback, ahead: few || dim.ahead || aside > ASIDE, straight: few || !whip.length, finish: over || dim.finish,
+    headAhead: lost, headVertical: lost, separation: lost || turned, drift: lost, time: lost, chest: lost || turned || starts(track, pitch), stride: lost || aside > ASIDE,
+    elbow: few || dim.elbow, layback: apart > 0.035 || dim.layback, ahead: few || dim.ahead || aside > ASIDE, straight: few || !whip.length, finish: over || dim.finish,
   }
   const blurred = dim.elbow || dim.layback || (dim.ahead && aside <= ASIDE) || (filmed.length > 0 && !whip.length) || (dim.finish && !over)
-  return { values, unseen: Object.keys(missing).filter(key => missing[key]), blurred, few }
+  return { values, unseen: Object.keys(missing).filter(key => missing[key]), blurred, few: few || missing.layback && !dim.layback, turned }
 }
 
 /** Whether the footage starts or ends in the middle of the pitch. */
@@ -103,24 +107,24 @@ export const ASIDE = 15
 
 const KINDS: Kind[] = [
   { id: 'head', label: '頭の安定性', depth: false, values: [
-    { key: 'headAhead', label: '着地時の頭の前への出', unit: '%', digits: 1, phase: 'land', range: [-10, 25], timed: 30, more: ['head.ahead', 8] },
+    { key: 'headAhead', label: '着地時の頭の前への出', unit: '%', digits: 1, phase: 'land', range: [-10, 25], timed: 155, more: ['head.ahead', 8] },
     { key: 'headVertical', label: '着地からの頭の上下の幅', unit: '%', digits: 1, phase: 'release', range: [0, 15], more: ['head.vertical', 7] },
   ] },
   { id: 'open', label: '体の開き', depth: true, values: [
-    { key: 'chest', label: '構えから着地までの胸の開き', unit: '°', digits: 0, phase: 'land', range: [-30, 60], more: ['open.early', 32] },
+    { key: 'chest', label: '構えから着地までの胸の開き', unit: '°', digits: 0, phase: 'land', range: [-30, 60], timed: 300, more: ['open.early', 32] },
     { key: 'separation', label: '着地時の腰と胸の回転の差', unit: '°', digits: 0, phase: 'land', range: [-10, 60], less: ['open.separation', 46] },
   ] },
   { id: 'elbow', label: '肘の高さ', depth: false, values: [
-    { key: 'elbow', label: '肩から見た肘の高さ', unit: '%', digits: 1, phase: 'land', range: [-10, 10], behind: 1.5, less: ['elbow.low', 7] },
-    { key: 'layback', label: '最大外旋での前腕の傾き', unit: '°', digits: 0, phase: 'cock', range: [0, 120], behind: 1.5, timed: 110, less: ['elbow.layback', 60] },
+    { key: 'elbow', label: '肩から見た肘の高さ', unit: '%', digits: 1, phase: 'land', range: [-10, 10], behind: 1.5, timed: 12, less: ['elbow.low', 7] },
+    { key: 'layback', label: '最大外旋での前腕の傾き', unit: '°', digits: 0, phase: 'cock', range: [0, 120], behind: 1.5, timed: 560, less: ['elbow.layback', 60] },
   ] },
   { id: 'wall', label: '前脚の壁', depth: false, values: [
     { key: 'knee', label: 'リリース時の前ひざの角度', unit: '°', digits: 0, phase: 'release', range: [90, 180], less: ['wall.knee', 30] },
-    { key: 'drift', label: '着地後の腰の流れ', unit: '%', digits: 1, phase: 'release', range: [0, 30], more: ['wall.drift', 9] },
+    { key: 'drift', label: '着地後の腰の流れ', unit: '%', digits: 1, phase: 'release', range: [0, 30], timed: 60, more: ['wall.drift', 9] },
   ] },
   { id: 'release', label: 'リリースと腕の振り', depth: true, values: [
-    { key: 'ahead', label: '前足から見たリリースの位置', unit: '%', digits: 1, phase: 'release', range: [-20, 30], timed: 120, less: ['release.behind', 14] },
-    { key: 'straight', label: 'リリース前後の肘の伸び', unit: '°', digits: 0, phase: 'release', range: [90, 180], less: ['release.bent', 26] },
+    { key: 'ahead', label: '前足から見たリリースの位置', unit: '%', digits: 1, phase: 'release', range: [-20, 30], timed: 260, less: ['release.behind', 14] },
+    { key: 'straight', label: 'リリース前後の肘の伸び', unit: '°', digits: 0, phase: 'release', range: [90, 180], timed: 120, less: ['release.bent', 26] },
     { key: 'finish', label: '振り終わりの手の低さ', unit: '%', digits: 1, phase: 'follow', range: [-10, 40], less: ['release.short', 20] },
   ] },
   { id: 'tempo', label: '踏み出しとテンポ', depth: false, values: [
@@ -130,7 +134,7 @@ const KINDS: Kind[] = [
 ]
 
 export function compare(ideal: Analysis, self: Analysis): Metric[] {
-  // Somebody who leans less to the side has a lower elbow in the picture, however it stands to the shoulders. So it is only as low as both ways to measure it say, give or take what the guessed depth is off.
+  // Somebody who leans to the side in another way has another height of the elbow in the picture, however it stands to the shoulders. So it is only as low as both ways to measure it say, give or take what the guessed depth is off.
   const [flat, deep] = ['elbow', 'raised'].map(key => ideal.values[key] - self.values[key]), share = flat > 0 ? Math.min(1, (deep + 1.5) / flat) : 1
   const kinds = KINDS.map(kind => ({ ...kind, values: kind.values.map((v): Value => (v.key === 'elbow' ? { ...v, less: share > 0 ? ['elbow.low', 7 / share] : undefined } : v)) }))
   // From behind, the body hides much of the arm: a larger difference is needed.

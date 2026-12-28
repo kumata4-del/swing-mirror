@@ -59,6 +59,14 @@ test('frames with the two sides swapped are put right', () => {
   assert.ok(off(broken(k => k === 40, swap([...LEGS, ...ARMS, 11]))) < 1e-6)
 })
 
+test('the legs of a clip that ends in the follow-through keep their sides', () => {
+  const { raw } = fixture('pitch-right-chest-30fps'), frames = raw.frames.slice(0, 76), track = clean({ ...raw, frames })!
+  for (let k = 66; k < 76; k++) for (const i of [27, 28]) {
+    const [near, far] = [i, 55 - i].map(j => Math.hypot(track.frames[k].p[i].x - frames[k].p![j].x, track.frames[k].p[i].y - frames[k].p![j].y))
+    assert.ok(near < far, `${i} in frame ${k}: ${near}, ${far}`)
+  }
+})
+
 test('a jump of one landmark or to another person leaves no trace', () => {
   assert.ok(off(broken(k => k === 45, f => { f.p![15].x += 200; f.p![27].y -= 150 })) < 1)
   assert.ok(off(broken(k => k === 45 || k === 47, f => { f.p![27].y -= 150 })) < 3)

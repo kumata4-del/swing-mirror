@@ -23,8 +23,6 @@ interface Moves extends Trunk {
   rearBall: Keys
   /** Degrees the knees point further to the pitcher than halfway between hips and toes, front one first. */
   knees: Keys
-  /** Shoulder joints away from where the turn of the chest puts them: up and forward, front one first. */
-  blades: Keys
 }
 
 /** A back foot that turns on the spot, and nothing out of the ordinary. */
@@ -256,8 +254,7 @@ export interface Pose extends Body { knob: V; tip: V; bat: V; knuckles: [V, V] }
 /** Trunk, legs, bat and hands, in percent of the standing height. */
 function stand(style: Style, t: number) {
   const c = CURVES[style]
-  const { hips, pelvis, neck, chest, head, face, turn, hip, ...body } = torso(c, t)
-  const blades = c.blades(t), shoulder = body.shoulder.map((v, i) => add(v, add(mul(chest.up, blades[2 * i]), mul(chest.front, blades[2 * i + 1]))))
+  const { hips, pelvis, neck, chest, head, face, turn, hip, shoulder } = torso(c, t)
   const lead = c.leadFoot(t), rear = c.rearFoot(t)
   const feet = [foot([lead[0], lead[1], lead[2]], lead[3], lead[4]), foot(c.rearBall(t) as V, rear[0], rear[1])]
   const out = c.knees(t), knees = feet.map((f, i) => knee(hip[i], f.ankle, (i ? rear[0] : lead[3]) + 2 * out[i], turn))
@@ -327,7 +324,7 @@ export function pose(style: Style, t: number, size: number): Pose {
   }
 }
 
-const PICTURE = { width: 720, height: 960 }
+export const PICTURE = { width: 720, height: 960 }
 const SHOT = { ideal: { size: 1.8, away: 8.5, zoom: 2550, x: 300, y: 489 }, self: { size: 1.7, away: 7.4, zoom: 2072, x: 366, y: 495 } }
 export const shotOf = (style: Style): Shot => style === 'ideal' ? SHOT.ideal : SHOT.self
 

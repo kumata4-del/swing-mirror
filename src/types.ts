@@ -97,8 +97,8 @@ export interface Clip {
   track: Track
   /** Its figure is a solid body that can be laid over a video as it is. */
   solid?: boolean
-  /** Paint frame i over 0,0 – width,height of the track. figureOnly leaves the background out where that is possible. While that picture is being decoded the nearest one is shown; onload follows. */
-  draw(ctx: Ctx, i: number, figureOnly?: boolean): void
+  /** Paint frame i over 0,0 – width,height of the track. `only` leaves out the background or the figure where that is possible. While that picture is being decoded the nearest one is shown; onload follows. */
+  draw(ctx: Ctx, i: number, only?: 'figure' | 'room'): void
   /** Resolves once frame i can be painted. */
   load(i: number): Promise<void>
   onload: (() => void) | null

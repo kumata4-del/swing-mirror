@@ -1,8 +1,9 @@
+import { CLAY } from '../../../core/figure/athlete.ts'
 import { modelled, painted } from '../../../core/figure/clip.ts'
 import { drawShadows } from '../../../core/figure/room.ts'
 import type { Clip, Demo } from '../../../types.ts'
-import { batter, KIT } from './figure.ts'
-import { drawBall, drawStudio } from './studio.ts'
+import { batter } from './figure.ts'
+import { drawFlight, drawStudio } from './studio.ts'
 import { pose, sample, shotOf, type Style } from './swing.ts'
 
 /** Pictures per second and the first and the last moment, different as with two real cameras. */
@@ -13,12 +14,12 @@ function clip(style: Style, name: string, asRead = false): Clip {
   return painted(name, {
     key: `batting-${style}`, fps, from,
     track: sample(style, fps, from, to, asRead),
-    ...modelled(shot, KIT[who], t => batter(style, t, shot.size)),
+    ...modelled(shot, CLAY[who], t => batter(shot, style, t)),
     behind(ctx, t) {
       drawStudio(ctx, shot)
       drawShadows(ctx, shot, pose(style, t, shot.size))
+      drawFlight(ctx, shot, style, t)
     },
-    before: (ctx, t) => drawBall(ctx, shot, style, t),
   })
 }
 

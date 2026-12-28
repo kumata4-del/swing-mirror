@@ -33,13 +33,13 @@ export function stage(ctx: Ctx, { x, y, w, h }: Box) {
   ctx.fillRect(x, y, w, h)
 }
 
-export function picture(ctx: Ctx, s: Shot, figureOnly = false) {
+export function picture(ctx: Ctx, s: Shot, only?: 'figure' | 'room') {
   const { clip, flip } = s.side
   const corner = place(s, { x: flip ? clip.track.width : 0, y: 0 })
   ctx.save()
   ctx.translate(corner.x, corner.y)
   ctx.scale(flip ? -s.k : s.k, s.k)
-  clip.draw(ctx, s.i, figureOnly)
+  clip.draw(ctx, s.i, only)
   ctx.restore()
 }
 
@@ -222,10 +222,13 @@ export function trace(ctx: Ctx, s: Shot, sport: Sport, layers: Layers, room?: Bo
   if (!room) return
   const { label } = sport.phases.find(p => p.id === sport.anchor)!
   ctx.font = WORD
-  // Clear of the hand and of what leaves it, or above them where the picture ends too soon.
-  const half = ctx.measureText(label).width / 2 + 4, [low, high] = [room.x + half, room.x + room.w - half], x = at.x + facing.dir * (width * 2.4 + 2 + 0.045 * tall(s) + half)
-  if (x >= low && x <= high) word(ctx, label, x, at.y + 4, 'center')
-  else word(ctx, label, Math.min(high, Math.max(low, at.x)), at.y - width * 2.4 - 0.03 * tall(s) - 6, 'center')
+  const h = tall(s), half = ctx.measureText(label).width / 2 + 4, [low, high] = [room.x + half, room.x + room.w - half], zero = phases[sport.anchor]
+  const clear = (p: XY, n: number) => { const face = place(s, head(frames[n]), n); return Math.abs(face.x - p.x) > half + 0.07 * h || Math.abs(face.y - p.y) > 8 + 0.07 * h }
+  // Clear of the hand and of what leaves it, or above them where the picture ends too soon or the head is in the way.
+  const beside = { x: at.x + facing.dir * (width * 2.4 + 2 + 0.08 * h + half), y: at.y + 4 }, above = { x: Math.min(high, Math.max(low, at.x)), y: at.y - 0.13 * h - 6 }
+  const spot = beside.x >= low && beside.x <= high && clear(beside, zero) ? beside : above
+  // Later the head comes by here, and the word gives way.
+  if (s.i === zero || clear(spot, s.i)) word(ctx, label, spot.x, spot.y, 'center')
 }
 
 /** What the hands hold in this frame, in that colour, and the path of its far end. */

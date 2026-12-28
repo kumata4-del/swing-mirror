@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { createCanvas } from '@napi-rs/canvas'
 import { PARTNER } from '../src/core/landmarks.ts'
 import { landmarks, pose, shotOf, type Style } from '../src/sports/batting/demo/swing.ts'
 import type { V } from '../src/core/figure/vec.ts'
-import type { RawFrame, RawTrack } from '../src/types.ts'
+import type { Clip, Ctx, RawFrame, RawTrack } from '../src/types.ts'
 
 export const FIXTURES = ['left-chest-30fps', 'right-back-24fps'] as const
 /** The same for pitches: right-handed from the chest side, twice, and left-handed from behind. */
@@ -13,7 +14,7 @@ type Row = [number, number[] | null, number[] | null]
 
 /** The skeleton of a real swing, and for every phase the first and last frame that a person would accept. */
 /** As the light model read it that the app used at first, or the full one it uses now. */
-export function fixture(name: (typeof FIXTURES | typeof PITCHES)[number], model: '' | '-full' = ''): { raw: RawTrack; truth: Record<string, [number, number]> } {
+export function fixture(name: (typeof FIXTURES | typeof PITCHES)[number] | 'pitch-drawn-60fps', model: '' | '-full' = ''): { raw: RawTrack; truth: Record<string, [number, number]> } {
   const { width, height, truth, frames } = JSON.parse(readFileSync(new URL(`./fixtures/${name}${model}.json`, import.meta.url), 'utf8'))
   const point = (list: number[], i: number) => list.slice(3 * i, 3 * i + 3)
   const all = <T>(list: number[] | null, make: (a: number, b: number, c: number) => T) => list && PARTNER.map((_, i) => make(...(point(list, i) as [number, number, number])))
@@ -99,3 +100,12 @@ export const reflected = (raw: RawTrack): RawTrack => ({
     w: f.w && PARTNER.map(i => ({ ...f.w![i], x: -f.w![i].x })),
   })),
 })
+
+/** How light a drawn athlete is on average, 0 to 255. */
+export function greyOf(clip: Clip, i: number): number {
+  const { width, height } = clip.track, canvas = createCanvas(width / 2, height / 2), ctx = canvas.getContext('2d')
+  ctx.scale(0.5, 0.5)
+  clip.draw(ctx as unknown as Ctx, i, 'figure')
+  const seen = ctx.getImageData(0, 0, canvas.width, canvas.height).data.filter((_, n, all) => n % 4 === 0 && all[n + 3] === 255)
+  return seen.reduce((sum, v) => sum + v, 0) / seen.length
+}

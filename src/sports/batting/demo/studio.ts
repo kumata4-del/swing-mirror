@@ -1,5 +1,6 @@
 import type { Shot } from '../../../core/figure/motion.ts'
-import { drawBaseball, drawRoom, polygon } from '../../../core/figure/room.ts'
+import { drawStreak } from '../../../core/figure/baseball.ts'
+import { drawPlate, drawRoom, polygon } from '../../../core/figure/room.ts'
 import { add, mul } from '../../../core/figure/vec.ts'
 import type { V } from '../../../core/figure/vec.ts'
 import type { Ctx } from '../../../types.ts'
@@ -19,26 +20,23 @@ export function drawStudio(ctx: Ctx, shot: Shot) {
     polygon(ctx, shot, 0, [[left, z0], [right, z0], [right, z1], [left, z1]])
     polygon(ctx, shot, 0, [[left + line, z0 + line], [left + line, z1 - line], [right - line, z1 - line], [right - line, z0 + line]])
   }
-  ctx.fillStyle = 'rgba(214,224,234,0.42)'
+  ctx.fillStyle = 'rgba(214,214,224,0.36)'
   ctx.fill()
 
   const { x, z, wide } = PLATE, half = wide / 2
-  for (const [y, color] of [[0, '#5d6b79'], [0.02, '#dfe6ec']] as const) {
-    ctx.beginPath()
-    polygon(ctx, shot, y, [[x, z], [x, z + wide], [x - half, z + wide], [x - wide, z + half], [x - half, z]])
-    ctx.fillStyle = color
-    ctx.fill()
-  }
+  drawPlate(ctx, shot, 0.02, [[x, z], [x, z + wide], [x - half, z + wide], [x - wide, z + half], [x - half, z]])
 }
 
 /** Leaving speed in metres per second and angle in degrees: a bad swing does not send a line drive. */
 const HIT: Record<Style, [number, number]> = { ideal: [43, 17], plain: [43, 17], lunge: [30, -9], door: [27, 34], bob: [28, 47] }
 
-/** The ball on its way in from the pitcher and out again, with a short streak. */
-export function drawBall(ctx: Ctx, shot: Shot, style: Style, t: number) {
-  if (Math.abs(t) > 0.3) return
+/** Where the ball is on its way in from the pitcher and out again. */
+export function flight(shot: Shot, style: Style, t: number): V {
   const { knob, bat } = pose(style, 0, shot.size), [speed, angle] = HIT[style]
   const meet = add(add(knob, mul(bat, 0.7)), [0.07, 0, 0]), out: V = [speed * Math.cos(angle * Math.PI / 180), speed * Math.sin(angle * Math.PI / 180), -4]
-  const where = (s: number) => add(meet, mul(s < 0 ? [-36, -3.4, 0] : out, s))
-  drawBaseball(ctx, shot, where(t), where(t < 0 ? t - 0.012 : Math.max(0, t - 0.012)), meet[2])
+  return add(meet, mul(t < 0 ? [-36, -3.4, 0] : out, t))
+}
+
+export function drawFlight(ctx: Ctx, shot: Shot, style: Style, t: number) {
+  if (Math.abs(t) < 0.3) drawStreak(ctx, shot, flight(shot, style, t), flight(shot, style, t < 0 ? t - 0.012 : Math.max(0, t - 0.012)))
 }

@@ -1,9 +1,8 @@
 import { foot, other, stature } from '../../core/body.ts'
 import { hips, shoulders, type XY } from '../../core/landmarks.ts'
-import { median, smooth } from '../../core/signal.ts'
+import { median, smooth, valueAt } from '../../core/signal.ts'
 import { inside } from '../../core/sync.ts'
 import type { Facing, Frame, Track } from '../../types.ts'
-import { sample, shotOf } from './demo/throw.ts'
 
 /** Landmark numbers of the throwing arm. The front leg is always the one on the side of the glove. */
 export const ARM = { left: { shoulder: 12, elbow: 14, wrist: 16 }, right: { shoulder: 11, elbow: 13, wrist: 15 } }
@@ -57,17 +56,19 @@ export const reach = (f: Frame, facing: Facing, scale: number) => {
   })
 }
 
-/** The same for the drawn ideal, so many seconds from the release. Real pitchers whose arms can be seen differ from it by some hundredths only. */
-export function usual(at: number): number[] {
-  course ??= (() => {
-    const track = sample('ideal', 200, COURSE[0], COURSE[1]), { size, away, zoom } = shotOf('ideal')
-    return track.frames.map(f => reach(f, { lead: 'left', dir: 1 }, size * (zoom / away)))
-  })()
-  const k = Math.min(course.length - 1.001, Math.max(0, (at - COURSE[0]) * 200)), i = Math.floor(k)
-  return course[i].map((v, n) => v + (course![i + 1][n] - v) * (k - i))
-}
-const COURSE = [-0.3, 0.4]
-let course: number[][] | undefined
+/** The way an arm usually goes: seconds from the release, then what `reach` tells, in percent. It lies between the built-in ideal, whose arm comes late and whips far, and the real pitchers whose arms could be seen. They all differ from it by up to a tenth of their height at the elbow and a fifth at the wrist. */
+const USUAL = [
+  [-0.3, -7.9, 6, -13.3, 17], [-0.23, -3, 7.8, -2.2, 18.6], [-0.18, -2, 9.5, 3.3, 17.9], [-0.145, -2.2, 11, 5.9, 16.7], [-0.115, -3.9, 12.7, 8.2, 16.2],
+  [-0.095, -4.9, 14.8, 8, 17.4], [-0.08, -5, 16.2, 6.6, 18.5], [-0.065, -3.2, 14.2, 4.6, 19.8], [-0.05, 0.6, 9.3, 3, 19.6], [-0.035, 4.6, 5, 3.1, 18.8],
+  [-0.03, 5.9, 3.7, 4.7, 18.2], [-0.02, 8, 1.5, 11.5, 14.3], [-0.005, 9.8, -0.9, 21.4, 4.6], [0.005, 11.2, -2.4, 24.6, -3], [0.015, 12.3, -5.1, 25.5, -10.4],
+  [0.02, 12.5, -6.6, 24.7, -14.1], [0.03, 12.5, -9.1, 23.1, -19.2], [0.035, 11.9, -10.6, 21.5, -21.9], [0.045, 9.7, -13.8, 16.4, -26.8],
+  [0.06, 6.5, -15.9, 10.8, -30.3], [0.07, 3.9, -16.3, 6, -31.4], [0.095, -1.3, -15.9, -5.4, -30.2], [0.115, -5.6, -14.6, -14.2, -25.6],
+  [0.14, -8.6, -12.9, -19, -21.1], [0.16, -9.8, -12.1, -21, -19.5], [0.195, -10.3, -12.7, -22.3, -20.5], [0.24, -10, -14.4, -21.8, -23.5],
+  [0.27, -8.9, -15.9, -19.4, -25.9], [0.295, -7.3, -16.5, -16.5, -26.7], [0.34, -4.3, -16.2, -11, -25.1], [0.37, -2.4, -15.6, -7.5, -22.9],
+  [0.4, -1.1, -14.9, -5.3, -20.3],
+]
+const [WHEN, ...WAY] = [0, 1, 2, 3, 4].map(n => USUAL.map(row => row[n]))
+export const usual = (at: number) => WAY.map(way => valueAt(WHEN, way, at) / 100)
 
 /** Which hand throws, where to, and when the ball leaves it: right after the hand was fastest. Where a person has set the release, only the frames next to it count. */
 export function burst(track: Track, scale: number, set?: number) {
@@ -80,7 +81,7 @@ export function burst(track: Track, scale: number, set?: number) {
     // The hand with the glove swings too, but not as far in so short a time and seldom above the shoulders.
     const best = all.map(k => {
       const [a, b] = around(t, k, 0.06), way = x[b] - x[a]
-      return { k, way, rank: Math.abs(way) * Math.min(1, Math.max(0.3, (up[k] - 0.1) / 0.2)) }
+      return { k, way, rank: Math.abs(way) * Math.min(1, Math.max(0.3, (Math.max(...up.slice(a, b + 1)) - 0.1) / 0.2)) }
     }).reduce((a, b) => (b.rank > a.rank ? b : a))
     return { lead, x, up, ...best }
   })
@@ -99,10 +100,12 @@ export function burst(track: Track, scale: number, set?: number) {
     const p = t[top] - t[top - 1], q = t[top + 1] - t[top], m = (speed[top] - speed[top - 1]) / p, n = (speed[top + 1] - speed[top]) / q
     if (p > 0 && q > 0 && m - n > 1e-9) at = Math.min(t[top + 1], Math.max(t[top - 1], (t[top - 1] + t[top]) / 2 + (m * (p + q)) / 2 / (m - n)))
   }
-  const facing: Facing = { lead, dir }, [from, to] = around(t, top, 0.02)
+  // The fastest moment that can be seen may lie before a whip that cannot.
+  const facing: Facing = { lead, dir }, [from, beside] = around(t, top, 0.02), [, to] = around(t, top, 0.1)
+  const hidden = (end: number) => frames.slice(from, end + 1).some(f => sure(f, facing) < SURE)
   at += 0.013
-  if (frames.slice(from, to + 1).some(f => sure(f, facing) < SURE)) {
-    // That moment was not seen. The rest of the arm swing tells when it must have been.
+  if (hidden(to)) {
+    // The rest of the arm swing tells when it must have been.
     const known = frames.map((f, k) => ({ at: t[k], how: sure(f, facing), arm: reach(f, facing, scale) })).filter(f => f.how >= SURE)
     const start = at
     for (let round = 0; round < 4; round++) {
@@ -115,7 +118,8 @@ export function burst(track: Track, scale: number, set?: number) {
         if (off < least) [least, at] = [off, now]
       }
     }
-    at = Math.min(t[last], Math.max(t[0], at))
+    // Where it was seen after all and the swing says nearly the same, only the arm after the release is a streak.
+    at = !hidden(beside) && Math.abs(at - start) < 0.025 ? start : Math.min(t[last], Math.max(t[0], at))
   }
   return { t, x, up, speed, at, facing }
 }
