@@ -32,6 +32,6 @@ const [folder, id] = process.argv.slice(2)
 const [first] = sports.find(s => s.id === id)!.demos
 await Promise.all([
   write(first.ideal(), join(folder, 'ideal.mp4'), 1, false, 60, 0.4, 0.3, ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20']),
-  // At half the size the pose model now and then takes the front of the drawn athlete for the back, and Chrome cannot read VP9 with an odd width.
-  write(first.self(), join(folder, `${first.id}.webm`), 0.8, true, 30, 1.2, 0.8, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0']),
+  // Any smaller, and the pose model now and then loses the throwing arm or takes the front of the drawn athlete for the back. Chrome cannot read VP9 with an odd width.
+  write(first.self(), join(folder, `${first.id}.webm`), 0.9, true, 30, 1.2, 0.8, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0']),
 ])

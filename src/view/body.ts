@@ -79,8 +79,8 @@ export function dots(ctx: Ctx, points: XY[], r: number, color: string) {
 const WORD = `700 12px ${FONT}`
 
 /** A word with a dark edge, readable over any picture. */
-function word(ctx: Ctx, text: string, x: number, y: number, align: CanvasTextAlign) {
-  ctx.font = WORD
+export function word(ctx: Ctx, text: string, x: number, y: number, align: CanvasTextAlign, font = WORD) {
+  ctx.font = font
   ctx.textAlign = align
   ctx.lineWidth = 4
   ctx.strokeStyle = EDGE
@@ -231,10 +231,10 @@ export function trace(ctx: Ctx, s: Shot, sport: Sport, layers: Layers, room?: Bo
   if (s.i === zero || clear(spot, s.i)) word(ctx, label, spot.x, spot.y, 'center')
 }
 
-/** What the hands hold in this frame, in that colour, and the path of its far end. */
-export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
-  const { frames } = s.side.track, { held } = frames[s.i], width = boneWeight(s)
-  if (!held) return
+/** The path of the far end of what the hands hold. */
+export function sweep(ctx: Ctx, s: Shot, sport: Sport) {
+  const { frames } = s.side.track
+  if (!frames[s.i].held) return
   const ends = frames.map((f, n) => {
     const from = place(s, f.held!.from, n), tip = place(s, f.held!.tip, n)
     return { from, turn: Math.atan2(tip.y - from.y, tip.x - from.x), length: Math.hypot(tip.x - from.x, tip.y - from.y) }
@@ -245,6 +245,12 @@ export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
     return { x: a.from.x + u * (b.from.x - a.from.x) + length * Math.cos(turn), y: a.from.y + u * (b.from.y - a.from.y) + length * Math.sin(turn) }
   }
   path(ctx, s, sport, at, weight(s) * 0.6, n => frames[n].held!.sure)
+}
+
+/** What the hands hold in this frame, in that colour. A word beside it keeps clear of the boxes in `taken`, and is one of them from then on. */
+export function tool(ctx: Ctx, s: Shot, color: string, taken: Box[] = []) {
+  const { held } = frameOf(s), width = boneWeight(s)
+  if (!held) return
   const [from, tip] = [held.from, held.tip].map(p => place(s, p))
   line(ctx, [from, tip])
   ctx.setLineDash(held.sure ? [] : [width, 3 * width])
@@ -252,8 +258,14 @@ export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
   ctx.setLineDash([])
   dots(ctx, [tip], width * 1.3, COLOR.text)
   if (held.sure) return
-  // Back over the tool, where there is always room: above the ideal's and below the athlete's.
-  word(ctx, '推定', tip.x, tip.y + (s.side.role === 'ideal' ? -1.3 * width - 5 : 1.3 * width + 14), tip.x < from.x ? 'left' : 'right')
+  // Back over the tool, where there is always room: above the ideal's and below the athlete's, or else on its other side or nearer to the hands.
+  ctx.font = WORD
+  const text = '推定', w = ctx.measureText(text).width, sides = [-1.3 * width - 5, 1.3 * width + 14], left = tip.x < from.x ? 0 : w
+  if (s.side.role === 'self') sides.reverse()
+  const spots = [0, 0.25, 0.5, 0.75, 1].flatMap(k => sides.map((down): Box => ({ x: tip.x + k * (from.x - tip.x) - left, y: tip.y + k * (from.y - tip.y) + down - 12, w, h: 15 })))
+  const spot = spots.find(a => taken.every(b => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y)) ?? spots[0]
+  taken.push(spot)
+  word(ctx, text, spot.x, spot.y + 12, 'left')
 }
 
 /** A level and an upright line through a point, on whole pixels to stay sharp. */

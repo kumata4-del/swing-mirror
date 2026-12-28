@@ -1,7 +1,7 @@
 import { head } from '../core/landmarks.ts'
 import { COLOR } from '../theme.ts'
 import type { Ctx, Side, Sport } from '../types.ts'
-import { headLine, headRing, picture, place, skeleton, stage, tool, trace, type Box, type Layers, type Shot } from './body.ts'
+import { headLine, headRing, picture, place, skeleton, stage, sweep, tool, trace, type Box, type Layers, type Shot } from './body.ts'
 
 /** What somebody needs who holds something long. */
 const ROOM = { behind: 0.6, ahead: 0.95, above: 1.32 }
@@ -40,6 +40,9 @@ export function drawPanel(ctx: Ctx, box: Box, side: Side, i: number, layers: Lay
   if (layers.bones) skeleton(ctx, shot)
   else if (layers.headLine) headRing(ctx, shot)
   trace(ctx, shot, sport, layers, box)
-  if (layers.tool) tool(ctx, shot, sport, COLOR.text)
+  if (layers.tool) {
+    sweep(ctx, shot, sport)
+    tool(ctx, shot, COLOR.text)
+  }
   ctx.restore()
 }

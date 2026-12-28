@@ -83,7 +83,7 @@ test('from a phase both sides step on from their own moment of it', () => {
   assert.deepEqual(now(), [-20, -22])
   const same = open(door.self().track, bob.self().track)
   player.jump('stride')
-  for (let n = 0; n < 21; n++) press('next')
+  for (let n = 0; n < 22; n++) press('next')
   assert.deepEqual(same.now(), [0, 0])
   assert.deepEqual(shown(), ['インパクト', '0.00秒', '0.00秒'])
 })

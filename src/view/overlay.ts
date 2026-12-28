@@ -1,7 +1,7 @@
 import { head, hips, LM, shoulders, type XY } from '../core/landmarks.ts'
 import { COLOR, FONT } from '../theme.ts'
 import type { Ctx, Frame, Side, Sport } from '../types.ts'
-import { dots, frameOf, headLine, headRing, lastPhase, line, picture, place, silhouette, skeleton, stage, stroke, tall, tool, trace, type Box, type Layers, type Shot } from './body.ts'
+import { dots, frameOf, headLine, headRing, lastPhase, line, picture, place, silhouette, skeleton, stage, stroke, sweep, tall, tool, trace, word, type Box, type Layers, type Shot } from './body.ts'
 
 /** Size of a label, its distance to its neighbours and the edge, and to the bodies. */
 const LABEL = { w: 68, h: 38, gap: 4, clear: 12 }
@@ -50,13 +50,20 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
     else if (o.layers.headLine) headRing(ctx, s)
     trace(ctx, s, sport, o.layers)
   }
-  ctx.globalAlpha = both
-  labels(ctx, box, a, b, sport)
-  // Over the labels, or they would hide it when it lies level.
-  if (o.layers.tool) for (const [s, share] of shares) {
-    ctx.globalAlpha = share
-    tool(ctx, s, sport, COLOR[s.side.role])
+  const held = (draw: (s: Shot) => void) => {
+    if (o.layers.tool) for (const [s, share] of shares) if (share) {
+      ctx.globalAlpha = share
+      draw(s)
+    }
   }
+  held(s => sweep(ctx, s, sport))
+  ctx.globalAlpha = both
+  // The boxes hide the paths, but not what is held, or it would be gone when it lies level. No line runs over a text.
+  const { boxes, write } = labels(ctx, box, a, b, sport)
+  // Nor does a word leave the picture.
+  for (const [x, y] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) boxes.push({ ...box, x: box.x + x * box.w, y: box.y + y * box.h })
+  held(s => tool(ctx, s, COLOR[s.side.role], boxes))
+  write()
   ctx.globalAlpha = 1
   note(ctx, box)
   ctx.restore()
@@ -151,7 +158,7 @@ function note(ctx: Ctx, box: Box) {
   ctx.fillText(text, middle, foot - 7)
 }
 
-/** Says how far the athlete's head, chest, traced point and front knee are from the ideal's, in percent of the standing height. */
+/** Boxes that say how far the athlete's head, chest, traced point and front knee are from the ideal's, in percent of the standing height. Returns them and what writes their texts. */
 function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
   // Every label has one place for the whole swing: beside both bodies, as high as its point is on average.
   const ends = [ideal, self].map(s => reach(s.side, sport).map(r => s.x + r * tall(s)))
@@ -163,7 +170,7 @@ function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
   const behind: [string, (f: Frame, s: Side) => XY][] = [['頭', head], ['胸', shoulders]]
   const front: typeof behind = [[sport.traceLabel.replace(/の?軌道$/, ''), (f, s) => sport.trace(f, s.analysis.facing)], ['前ひざ', knee]]
   const moves = movement(self.side, sport)
-  const alpha = ctx.globalAlpha
+  const alpha = ctx.globalAlpha, boxes: Box[] = [], texts: (() => void)[] = []
   for (const [column, points] of dir > 0 ? [[left, behind], [right, front]] as const : [[left, front], [right, behind]] as const) {
     const onRight = column === right
     let free = box.y + LABEL.gap
@@ -181,21 +188,25 @@ function labels(ctx: Ctx, box: Box, ideal: Shot, self: Shot, sport: Sport) {
       line(ctx, [{ x: onRight ? column : column + LABEL.w, y: y + LABEL.h / 2 }, to])
       stroke(ctx, 1, COLOR.text)
       dots(ctx, [to], 2.5, COLOR.text)
+      // Closed as soon as its text can be read, so that no path shines through between the letters.
+      ctx.globalAlpha = Math.min(1, 8 * alpha * strength)
       ctx.fillStyle = COLOR.bg
       ctx.fillRect(column, y, LABEL.w, LABEL.h)
-      ctx.fillStyle = COLOR.text
-      ctx.textAlign = 'left'
       const write = (font: string, text: string, x: number, base: number) => {
         ctx.font = font
         const { width } = ctx.measureText(text)
-        ctx.fillText(text, onRight ? column + 5 + x : column + LABEL.w - 5 - x - width, y + base)
+        word(ctx, text, onRight ? column + 5 + x : column + LABEL.w - 5 - x - width, y + base, 'left', font)
         return x + width + 3
       }
-      write(`400 12px ${FONT}`, name, 0, 14)
-      const digits: [string, string] = [`600 19px ${FONT}`, `${Math.round(gap)}%`], word: [string, string] = [`700 12px ${FONT}`, way]
-      const [first, second] = onRight ? [digits, word] : [word, digits]
-      write(...second, write(...first, 0, 32), 32)
+      const digits: [string, string] = [`600 19px ${FONT}`, `${Math.round(gap)}%`], side: [string, string] = [`700 12px ${FONT}`, way]
+      const [first, second] = onRight ? [digits, side] : [side, digits]
+      if (alpha * strength) boxes.push({ x: column, y, w: LABEL.w, h: LABEL.h })
+      texts.push(() => {
+        ctx.globalAlpha = alpha * strength
+        write(`400 12px ${FONT}`, name, 0, 14)
+        write(...second, write(...first, 0, 32), 32)
+      })
     }
   }
-  ctx.globalAlpha = alpha
+  return { boxes, write: () => texts.forEach(write => write()) }
 }

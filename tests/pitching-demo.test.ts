@@ -37,6 +37,18 @@ test('bones keep their length, and nothing is lost', () => {
   }
 })
 
+test('no part of the drawn body goes into the slope of the mound, the soles of both shoes included', () => {
+  for (const style of STYLES) {
+    const shot = shotOf(style)
+    for (const { t } of film(style)) {
+      const [{ at }] = pitcher(shot, style, t)
+      let deepest = Infinity
+      for (let i = 0; i < at.length; i += 3) deepest = Math.min(deepest, at[i + 1] - shot.floor!(at[i], at[i + 2]))
+      assert.ok(deepest > -0.001, `${style} at ${t.toFixed(3)}: ${(1000 * deepest).toFixed(1)} mm`)
+    }
+  }
+})
+
 test('the front foot stands once it has landed, the rear one until the push', () => {
   for (const style of STYLES) {
     const all = film(style), last = all[all.length - 1].p, first = all[0].p
@@ -67,7 +79,7 @@ test('no limb goes through another one: the front leg passes behind the rear one
 
 test('no joint ever jumps', () => {
   // Metres per second squared. A real throwing hand comes to several thousand.
-  const limits: [string, number, (p: Pose) => V][] = [['hips', 60, p => p.hips], ['head', 160, p => p.head], ['front knee', 160, p => p.knee[0]], ['rear knee', 200, p => p.knee[1]], ['throwing elbow', 1200, p => p.elbow[1]], ['throwing hand', 3200, p => p.hand[1]], ['glove', 500, p => p.hand[0]]]
+  const limits: [string, number, (p: Pose) => V][] = [['hips', 60, p => p.hips], ['head', 160, p => p.head], ['front knee', 160, p => p.knee[0]], ['rear knee', 200, p => p.knee[1]], ['rear ankle', 250, p => p.ankle[1]], ['rear toes', 250, p => p.toe[1]], ['throwing elbow', 1200, p => p.elbow[1]], ['throwing hand', 3200, p => p.hand[1]], ['glove', 500, p => p.hand[0]]]
   for (const style of STYLES) {
     const all = film(style).map(({ p }) => p)
     for (const [name, limit, joint] of limits) all.slice(1, -1).forEach((p, i) => {

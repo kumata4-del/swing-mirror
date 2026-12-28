@@ -114,12 +114,25 @@ export function knee(hip: V, ankle: V, toes: number, turn: number, up = 0.15): V
   return bend(hip, ankle, 24.5, 24.6, [Math.sin(toward), up, Math.cos(toward)])
 }
 
-/** The foot turns, lifts its heel around its ball and rolls around its own length. The toes bend and stay on the ground, which is that high there. */
-export function foot(ball: V, turn: number, lift: number, roll = 0, ground = 0) {
+/** Where a shoe can touch the ground, in percent of the standing height: along the foot, up and to each side from the joint of its ball, which is half a percent above the sole. Those of the toes bend with them. */
+const HEEL: V[] = [[-11.2, -0.5, 1.6], [-5, -0.5, 2.2], [0, -0.5, 2.7], [0, 0.5, 2.9]], TOES: V[] = [[2.4, -0.4, 2.7], [4.4, -0.2, 2.5], [4.8, 0.5, 2.6], [5.9, 0.6, 0.4], [2.7, 2.7, 2.2]]
+
+/** The foot turns, lifts its heel around its ball and rolls around its own length. The toes bend that far, or until their tip is no lower than in a foot that stands. No part of the shoe goes into the ground. */
+export function foot(at: V, turn: number, lift: number, roll = 0, ground: (x: number, z: number) => number = () => 0, bend?: number) {
   const s = Math.sin(lift * DEG), c = Math.cos(lift * DEG), x = Math.sin(turn * DEG), z = Math.cos(turn * DEG), way: V = [x * c, -s, z * c]
-  const top = add(mul([x * s, c, z * s], Math.cos(roll * DEG)), mul([z, 0, -x], Math.sin(roll * DEG)))
-  const at = (along: number, up: number) => add(ball, add(mul(way, along), mul(top, up))), toe = at(4.5, 0.5)
-  return { ball: at(0, 0.5), ankle: at(-6.7, 3.9), heel: at(-10.7, 0.5), toe: [toe[0], Math.max(ground + 0.5, toe[1]), toe[2]] as V }
+  const top = add(mul([x * s, c, z * s], Math.cos(roll * DEG)), mul([z, 0, -x], Math.sin(roll * DEG))), side = cross(top, way), ball = add(at, mul(top, 0.5))
+  const from = (along: number, up: number, front = way, over = top) => add(ball, add(mul(front, along), mul(over, up)))
+  /** Lifts the foot until these points are out of the ground. */
+  const free = (points: V[], front = way, over = top) => {
+    ball[1] += Math.max(0, ...points.flatMap(([along, up, aside]) => [aside, -aside].map(v => { const p = add(from(along, up, front, over), mul(side, v)); return ground(p[0], p[2]) - p[1] })))
+  }
+  free(HEEL)
+  // In the figure a tenth of what the toes bend is left out.
+  const tip = from(4.5, 0), deep = Math.max(0, ground(tip[0], tip[2]) + 0.5 - tip[1]), rise = Math.min(1, (way[1] + deep / 4.5) / Math.hypot(way[1], top[1]))
+  const bent = bend !== undefined ? bend * DEG : deep && Math.min(60 * DEG, Math.asin(rise) - Math.atan2(way[1], top[1]))
+  const toes = (by: number): [V, V] => [add(mul(way, Math.cos(by)), mul(top, Math.sin(by))), sub(mul(top, Math.cos(by)), mul(way, Math.sin(by)))]
+  free(TOES, ...toes(0.9 * bent))
+  return { ball, ankle: from(-6.7, 3.4), heel: from(-10.7, 0), toe: from(4.5, 0, ...toes(bent)) }
 }
 
 /** The camera, and how many metres tall the athlete in front of it is. */

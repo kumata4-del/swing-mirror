@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createCanvas, type Canvas } from '@napi-rs/canvas'
 import { demos } from '../src/sports/batting/demo/index.ts'
+import { batter } from '../src/sports/batting/demo/figure.ts'
 import { batting } from '../src/sports/batting/index.ts'
 import { landmarks, moments, pose, shotOf, type Pose, type Style } from '../src/sports/batting/demo/swing.ts'
 import { dot, len, mix, sub, unit, type V } from '../src/core/figure/vec.ts'
@@ -46,6 +47,13 @@ function measure(style: Style) {
   }
 }
 const numbers = Object.fromEntries(STYLES.map(s => [s, measure(s)])) as Record<Style, ReturnType<typeof measure>>
+
+test('no part of the drawn body goes into the ground, the soles of both shoes included', () => {
+  for (const style of STYLES) for (const { t } of film(style)) {
+    const deepest = batter(shotOf(style), style, t)[0].at.reduce((least, v, i) => (i % 3 === 1 ? Math.min(least, v) : least), Infinity)
+    assert.ok(deepest > -0.001, `${style} at ${t.toFixed(3)}: ${(1000 * deepest).toFixed(1)} mm`)
+  }
+})
 
 test('bones keep their length to the millimetre and nothing is lost', () => {
   for (const style of STYLES) {
