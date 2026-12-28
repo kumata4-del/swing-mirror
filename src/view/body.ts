@@ -15,6 +15,8 @@ const BEAT = 1 / 30
 export const tall = (s: Shot) => s.side.analysis.body.scale * s.k
 export const frameOf = (s: Shot) => s.side.track.frames[s.i]
 const weight = (s: Shot) => Math.max(2, tall(s) * 0.011)
+/** What lies on the body: finer over a solid one, which has to stay in view behind it. */
+const boneWeight = (s: Shot) => weight(s) * (s.side.clip.solid ? 0.7 : 1)
 
 export function place(s: Shot, p: XY, n = s.i): XY {
   const o = s.from(n)
@@ -129,7 +131,7 @@ const LEG = [LM.leftHip, LM.leftKnee, LM.leftAnkle, LM.leftFoot]
 const PAIRS = [ARM, LEG].map(left => [left, left.map(i => i + 1)])
 
 export function skeleton(ctx: Ctx, s: Shot) {
-  const f = frameOf(s), width = weight(s), color = COLOR[s.side.role]
+  const f = frameOf(s), width = boneWeight(s), color = COLOR[s.side.role]
   const at = (i: number) => place(s, f.p[i])
   // How many metres a limb is farther from the camera than its partner.
   const depth = (limb: number[]) => limb.reduce((sum, i) => sum + f.w[i].z, 0) / limb.length
@@ -154,7 +156,7 @@ export function headRing(ctx: Ctx, s: Shot) {
   ctx.beginPath()
   ctx.arc(c.x, c.y, r, to, to + Math.PI * 2)
   if (Math.hypot(neck.x - c.x, neck.y - c.y) > r) ctx.lineTo(neck.x, neck.y)
-  stroke(ctx, weight(s), COLOR[s.side.role])
+  stroke(ctx, boneWeight(s), COLOR[s.side.role])
 }
 
 /** A path from the second phase to the last; at(n, u) runs from frame n at 0 to the next at 1. What lies ahead is faint, wide gaps between the dots mean speed, and what is not sure is dashed. */
@@ -228,7 +230,7 @@ export function trace(ctx: Ctx, s: Shot, sport: Sport, layers: Layers, room?: Bo
 
 /** What the hands hold in this frame, in that colour, and the path of its far end. */
 export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
-  const { frames } = s.side.track, { held } = frames[s.i], width = weight(s)
+  const { frames } = s.side.track, { held } = frames[s.i], width = boneWeight(s)
   if (!held) return
   const ends = frames.map((f, n) => {
     const from = place(s, f.held!.from, n), tip = place(s, f.held!.tip, n)
@@ -239,7 +241,7 @@ export function tool(ctx: Ctx, s: Shot, sport: Sport, color: string) {
     const [a, b] = [ends[n], ends[n + 1]], turn = a.turn + u * Math.atan2(Math.sin(b.turn - a.turn), Math.cos(b.turn - a.turn)), length = a.length + u * (b.length - a.length)
     return { x: a.from.x + u * (b.from.x - a.from.x) + length * Math.cos(turn), y: a.from.y + u * (b.from.y - a.from.y) + length * Math.sin(turn) }
   }
-  path(ctx, s, sport, at, width * 0.6, n => frames[n].held!.sure)
+  path(ctx, s, sport, at, weight(s) * 0.6, n => frames[n].held!.sure)
   const [from, tip] = [held.from, held.tip].map(p => place(s, p))
   line(ctx, [from, tip])
   ctx.setLineDash(held.sure ? [] : [width, 3 * width])

@@ -7,7 +7,7 @@ import type { RawFrame, RawTrack } from '../src/types.ts'
 import { FIXTURES, fixture } from './helpers.ts'
 
 // A drawn swing, so the right answer is known. The batter is 600 pixels tall.
-const swing = sample('ideal', 60, -1, 0.6)
+const swing = sample('plain', 60, -1, 0.6)
 const good = clean(swing)!
 const LEGS = [23, 25, 27, 29, 31], ARMS = [13, 15, 17, 19, 21]
 

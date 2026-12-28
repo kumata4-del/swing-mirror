@@ -69,7 +69,7 @@ function section({ c, a, b, lean = 0 }: Ring, shot: Shot) {
 type Section = ReturnType<typeof section>
 
 /** Goes on from the end of the path through all points in one smooth curve. */
-export function curveTo(ctx: Ctx, p: P[]) {
+function curveTo(ctx: Ctx, p: P[]) {
   for (let i = 0; i < p.length - 1; i++) {
     const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(p.length - 1, i + 2)]
     ctx.bezierCurveTo(b.x + (c.x - a.x) / 6, b.y + (c.y - a.y) / 6, c.x - (d.x - b.x) / 6, c.y - (d.y - b.y) / 6, c.x, c.y)
@@ -197,7 +197,7 @@ export function egg(c: V, axis: V, front: V, long: number, w: number, d: number)
   })
 }
 
-export const CLOTH = tone(12, '#4b586a', '#72839a', '#a2b1c1', '#cbd4dd', '#e6ebf0', '#fafbfc')
+const CLOTH = tone(12, '#4b586a', '#72839a', '#a2b1c1', '#cbd4dd', '#e6ebf0', '#fafbfc')
 const GREY = tone(12, '#3c444d', '#59636e', '#7d8892', '#a0a9b1', '#bdc4ca', '#d8dde1')
 export const SKIN = tone(8, '#5a3324', '#85523c', '#b57d5e', '#d9a582', '#efc4a2', '#fbdcc0')
 export const DARK = tone(5, '#0e151e', '#1a2531', '#2a3847', '#3c4e61', '#5a7087')
@@ -206,8 +206,7 @@ const TEAL = ['#053a34', '#0a6259', '#109183', '#17b5a3', '#4fd6c6']
 const ORANGE = ['#5a2303', '#964008', '#d65c0f', '#f97a1f', '#ffa564']
 const FOLD = 'rgba(48,64,86,0.17)'
 
-/** `flaps`: a helmet that covers the ears, otherwise it is a cap. */
-export interface Kit { jersey: Tone; helmet: Tone; trim: Tone; ink: string; number: string; flaps?: boolean }
+export interface Kit { jersey: Tone; helmet: Tone; trim: Tone; ink: string; number: string }
 export const COLORS: Record<'ideal' | 'self', Omit<Kit, 'number'>> = {
   ideal: { jersey: CLOTH, helmet: tone(11, ...TEAL, '#d8fffa'), trim: tone(5, ...TEAL, '#74e0d3'), ink: '#0f9e8e' },
   self: { jersey: GREY, helmet: tone(11, ...ORANGE, '#fff0e2'), trim: tone(5, ...ORANGE, '#ffb782'), ink: '#ea6a12' },
@@ -237,7 +236,6 @@ const FACE = [[-6.3, 0.9, 1, 3.5, -0.9], [-5.6, 1.9, 1.9, 2.9, -0.6], [-4.2, 2.8
 const NOSE = [[-1.9, 0.3, 0.4, 4.9, -0.8], [-1.5, 0.75, 1, 5.1, -0.4], [-0.8, 0.8, 1.2, 5.2, 0], [0.4, 0.55, 0.9, 4.9, 0.2], [2, 0.5, 0.7, 4.5, 0.2]]
 const SKULL = [[-4.6, 2.6, 2.2, -2.2, -0.4], [-3, 3.5, 3.4, -1.6, -0.15], [-1, 4, 4.4, -1, 0], [1.5, 4.2, 4.9, -0.4, 0]]
 const HELMET = [[0.9, 5.1, 6.4, -0.3, 0], [2.4, 5.3, 6.5, -0.3, 0.08], [4.2, 4.9, 6.1, -0.3, 0.35], [5.8, 4, 5, -0.3, 0.6], [7, 2.7, 3.4, -0.3, 0.82], [7.8, 1.2, 1.5, -0.3, 0.96], [8, 0.1, 0.1, -0.3, 0.99]]
-const FLAP = [[-3.7, 0.3, 1.1, 0.5, -0.8], [-2.7, 0.7, 2.1, 0.5, -0.2], [-1, 0.8, 2.8, 0.3, 0], [0.8, 0.8, 3.2, 0.1, 0], [2, 0.7, 3.4, 0, 0]]
 /** Forward from the middle of the head, half width, half thickness, up, lean. */
 const BRIM = [[4, 4.9, 0.8, 2.6, 0], [6, 4.9, 0.7, 2.5, 0], [8, 4.4, 0.6, 2.2, 0], [9.6, 3.3, 0.5, 1.8, 0.2], [10.6, 1.8, 0.4, 1.4, 0.6], [11, 0.3, 0.2, 1.3, 0.95]]
 
@@ -361,11 +359,8 @@ export function athlete(ctx: Ctx, shot: Shot, kit: Kit, p: Body) {
   const foreArm = (i: number) => put(SKIN, { rings: limb(p.elbow[i], p.wrist[i], sub(p.elbow[i], mix(p.shoulder[i], p.wrist[i], 0.5)), FORE, k), from: 4 })
   const { side, up, front } = p.face
   const faceAt = (f: number, u: number, s: number) => project(shot, add(p.head, mul(add(add(mul(front, f), mul(up, u)), mul(side, s)), k)))
-  const nearSide = side[2] > 0 ? 1 : -1
-  const flap = (s: number): Part => ({ rings: stack(add(p.head, mul(side, 4.6 * s * k)), p.face, FLAP) })
   const neck = () => {
     opening(shirt(COLLAR[1]))
-    if (kit.flaps) put(kit.trim, flap(-nearSide))
     put(SKIN, { rings: limb(spine(1.02), add(p.head, mul(add(mul(front, 0.4), mul(up, -3.2)), k)), p.chest.front, [[0, 3.6, 3.5], [0.5, 3.1, 3.2], [1, 3.1, 3.4]], k) })
   }
   const head = () => {
@@ -382,7 +377,7 @@ export function athlete(ctx: Ctx, shot: Shot, kit: Kit, p: Body) {
     }
     line('rgba(110,52,42,0.8)', ...[[4.6, -1.5], [5.1, -0.8], [5.3, 0], [5.1, 0.8], [4.6, 1.5]].map(([f, s]) => faceAt(f, -3.3, s)))
     const tilt = 0.25, dome = { side, up: add(mul(up, Math.cos(tilt)), mul(front, -Math.sin(tilt))), front: add(mul(front, Math.cos(tilt)), mul(up, Math.sin(tilt))) }
-    put(kit.helmet, { rings: stack(p.head, dome, HELMET) }, ...(kit.flaps ? [flap(nearSide)] : []))
+    put(kit.helmet, { rings: stack(p.head, dome, HELMET) })
     put(kit.trim, { rings: BRIM.map(([f, w, h, u, lean]) => ({ c: add(p.head, mul(add(mul(front, f), mul(up, u)), k)), a: mul(side, -w * k), b: mul(up, h * k), lean })) })
   }
 

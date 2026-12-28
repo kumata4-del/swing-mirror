@@ -86,7 +86,8 @@ def open_page(browser, url: str, view: str = "pc", query: str = "", **options):
     trouble: list[str] = []
     page.on("pageerror", lambda e: trouble.append(f"exception: {e}"))
     page.on("console", lambda m: m.type in ("error", "warning") and trouble.append(f"{m.type}: {m.text}"))
-    page.on("requestfailed", lambda r: trouble.append(f"failed: {r.url}"))
+    # A film that is let go of and a page that is left cancel their own requests. That is no failure.
+    page.on("requestfailed", lambda r: r.failure != "net::ERR_ABORTED" and trouble.append(f"failed: {r.url} {r.failure}"))
     context.on("request", lambda r: r.url.startswith((url, "blob:" + url, "data:")) or trouble.append(f"external: {r.url}"))
     page.set_default_timeout(10000)
     page.goto(url + query)

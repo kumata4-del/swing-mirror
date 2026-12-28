@@ -284,6 +284,43 @@ test('each picture is mixed as a whole, however many shapes it is made of', () =
   }
 })
 
+test('a solid body lies over the video of the other one, shows its relief and lets the video shine through', () => {
+  const ctx = createCanvas(480, 480).getContext('2d'), box = { x: 0, y: 0, w: 480, h: 480 }, see = { ...plain, layers: { ...layers, bones: false, trace: false, tool: false, headLine: false } }
+  /** A video fills its whole picture. A body is lighter on its left half, and there is nothing beside it. */
+  const video = (role: Side['role']) => { const s = side(role, { size: 300, x: 450, y: 900 }); s.clip.draw = c => { c.fillStyle = '#808080'; c.fillRect(0, 0, 900, 1200) }; return s }
+  const body = (role: Side['role']) => {
+    const s = side(role, { size: 300, x: 450, y: 900 })
+    s.clip.solid = true
+    s.clip.draw = (c, _, alone) => {
+      assert.ok(alone)
+      for (const [x, color] of [[350, '#ffffff'], [450, '#606060']] as const) { c.fillStyle = color; c.fillRect(x, 0, 100, 1200) }
+    }
+    return s
+  }
+  const at = (a: Side, b: Side, mix: number) => {
+    drawOverlay(ctx as unknown as Ctx, box, a, b, 20, 20, { ...see, mix }, sport)
+    const { data } = ctx.getImageData(0, 4, 480, 1), grey = (x: number) => data[4 * x] + data[4 * x + 1] + data[4 * x + 2]
+    // Beside the body, on its light half, on its dark one.
+    return [60, 200, 280].map(grey)
+  }
+  for (const [a, b, solid] of [[body('ideal'), video('self'), 0], [video('ideal'), body('self'), 1]] as const) {
+    const [beside, light, dark] = at(a, b, 0.5)
+    near(beside, 3 * 128, 3)
+    assert.ok(light > beside + 60 && light > dark + 100, `${light}, ${dark}`)
+    // The body alone and the video alone at the two ends.
+    const [none, , relief] = at(a, b, solid), [all, same] = at(a, b, 1 - solid)
+    assert.ok(none < 120 && relief < dark, `${none}, ${relief}`)
+    near(all, 3 * 128, 3)
+    near(same, all, 1)
+  }
+  // Two bodies take on their colours: more green in the ideal, more red in the athlete.
+  for (const [mix, more, less] of [[0, 1, 0], [1, 0, 2]] as const) {
+    at(body('ideal'), body('self'), mix)
+    const { data } = ctx.getImageData(200, 4, 1, 1)
+    assert.ok(data[more] > data[less] + 30, `${data}`)
+  }
+})
+
 test('gap labels stay in the box, clear of each other and of both bodies, and never move during the whole swing', () => {
   for (const [w, h] of [...SIZES, [390, 524], [604, 288]]) {
     for (const lunge of [0.12, -0.1]) for (const flip of [false, true]) {

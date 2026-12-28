@@ -79,6 +79,7 @@ Node.js 24 以上。実 Chrome の試験には Python の `playwright` と、Goo
 
 - [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker)（Apache-2.0）。`public/mediapipe/` に同梱
 - [Mediabunny](https://mediabunny.dev/)（MPL-2.0）。改変せずに使用
+- [MakeHuman](https://github.com/makehumancommunity/makehuman) の人体の形（CC0 1.0）。`tools/make_athlete.py` で、ユニフォームを着た選手の立体に作り直して同梱
 - IBM Plex Sans JP、Barlow Condensed（SIL OFL 1.1）。使う文字だけに絞って同梱
 
-ライセンス全文は `public/licenses.txt` にあります。検査に使う実際の打席と投球の骨格データの出典は `tests/fixtures/README.md` に書きました。
+ライセンス全文は `public/licenses.txt` にあります（CC0 は全文の住所だけ）。検査に使う実際の打席と投球の骨格データの出典は `tests/fixtures/README.md` に書きました。

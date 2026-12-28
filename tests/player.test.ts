@@ -60,28 +60,31 @@ function tune(role: Side['role'] = 'self') {
   return [...off, made.find(n => n.id === `why-${role}`)!.textContent]
 }
 
-const [lunge] = batting.demos, ideal = lunge.ideal().track, self = lunge.self().track
+const [lunge, door, bob] = batting.demos, ideal = lunge.ideal().track, self = lunge.self().track
 
 test('from a phase both sides step on from their own moment of it', () => {
   const { now } = open(ideal, self)
   player.jump('stance')
-  assert.deepEqual(now(), [-96, -78])
-  assert.deepEqual(shown(), ['構え', '−0.80秒', '−0.78秒'])
-  assert.equal($('seek')['aria-valuetext'], 'インパクトの0.80秒前')
+  assert.deepEqual(now(), [-72, -78])
+  assert.deepEqual(shown(), ['構え', '−0.60秒', '−0.78秒'])
+  assert.equal($('seek')['aria-valuetext'], 'インパクトの0.60秒前')
   press('next')
-  assert.deepEqual(now(), [-95, -77])
-  assert.deepEqual(shown(), ['', '−0.79秒', '−0.77秒'])
+  assert.deepEqual(now(), [-71, -77])
+  assert.deepEqual(shown(), ['', '−0.59秒', '−0.77秒'])
   press('back')
-  assert.deepEqual(now(), [-96, -78])
-  assert.deepEqual(shown(), ['構え', '−0.80秒', '−0.78秒'])
+  assert.deepEqual(now(), [-72, -78])
+  assert.deepEqual(shown(), ['構え', '−0.60秒', '−0.78秒'])
   press('back')
-  assert.deepEqual(now(), [-97, -79])
+  assert.deepEqual(now(), [-73, -79])
   player.jump('stance')
-  assert.deepEqual(now(), [-96, -78])
-  // From landing both reach contact with the same press.
+  assert.deepEqual(now(), [-72, -78])
+  // From landing each needs its own number of steps to contact. Two batters who need the same reach it with the same press.
   player.jump('stride')
-  for (let n = 0; n < 22; n++) press('next')
-  assert.deepEqual(now(), [0, 0])
+  assert.deepEqual(now(), [-20, -22])
+  const same = open(door.self().track, bob.self().track)
+  player.jump('stride')
+  for (let n = 0; n < 21; n++) press('next')
+  assert.deepEqual(same.now(), [0, 0])
   assert.deepEqual(shown(), ['インパクト', '0.00秒', '0.00秒'])
 })
 
@@ -119,7 +122,7 @@ test('playing and contact bring both sides back to the common time', () => {
   const apart = () => relTime(sides.self.track, sides.self.analysis.phases.contact, player.frame('self')) - relTime(sides.ideal.track, sides.ideal.analysis.phases.contact, player.frame('ideal'))
   player.jump('stance')
   press('next')
-  assert.ok(Math.abs(apart() - 0.02) < 0.005)
+  assert.ok(Math.abs(apart() + 0.18) < 0.005)
   press('play')
   press('play')
   assert.ok(Math.abs(apart()) < 0.01)

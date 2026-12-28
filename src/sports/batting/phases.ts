@@ -132,14 +132,15 @@ export function detect(track: Track, scale: number, anchor?: number): Swing & { 
     stride = Math.min(contact - 1, nearest(t, now - 0.2))
     stance = Math.min(stride, nearest(t, now - 0.6))
   } else {
-    // The last moment the foot stands and is still back, and a little earlier, before the weight starts to shift. Drawn back close above the ground it only turns around there.
     const travel = step[stride].f - Math.min(...step.slice(first, stride + 1).map(s => s.f))
+    // The last moment the foot stands and is still back. Drawn back close above the ground it only turns around there.
     let leaves = first
     for (let k = first; k <= stride && t[k] <= t[stride] - 0.1; k++) {
       const stands = Math.abs(step[k].f - step[span(t, t[k] - 0.1, now)[0]].f) < 0.05
       if (stands && step[k].u <= step[stride].u + 0.025 && step[k].f <= step[stride].f - 0.6 * travel) leaves = k
     }
-    stance = Math.min(stride, Math.max(first, nearest(t, t[leaves] - 0.1)))
+    // A little earlier, before the weight starts to shift. A foot that only puts its heel down never leaves: take the usual time.
+    stance = Math.min(stride, travel < 0.03 ? nearest(t, now - 0.6) : Math.max(first, nearest(t, t[leaves] - 0.1)))
   }
 
   // The last moment the hands are as far back as they get, until the front foot touches the ground, some 0.06 s before it rests. Drifting forward slowly is not the start of a swing yet.

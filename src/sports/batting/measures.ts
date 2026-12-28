@@ -78,7 +78,8 @@ export function measure(track: Track, swing: Swing, scale: number, metres: numbe
     knee: 180 - Math.abs(thigh - shin) * DEG,
     drift: (hips[contact][0] - hips[stride][0]) * 100,
     detour: (800 / 3) * (bow / Math.max(0.25, long)) ** 2,
-    away: Math.max(...way.map(p => Math.hypot(...p))) * 100,
+    // At a deep top and at the ball the hands of a good swing are far away as well. In between they pass close by.
+    away: Math.min(...way.map(p => Math.hypot(...p))) * 100,
     // From the stance on, not from the plate: a camera that does not look exactly from the side would add its own angle.
     chest: chestThen - chestFirst,
     order: lag() / 1000,
@@ -95,20 +96,20 @@ const KINDS: Kind[] = [
   ] },
   { id: 'top', label: 'トップの割れ', depth: true, values: [
     { key: 'separation', label: '着地時の腰と胸の回転の差', unit: '°', digits: 0, phase: 'stride', range: [-10, 50], less: ['top.separation', 46] },
-    { key: 'topDepth', label: 'トップの深さ', unit: '%', digits: 1, phase: 'load', range: [0, 30], behind: 2, less: ['top.depth', 11] },
+    { key: 'topDepth', label: 'トップの深さ', unit: '%', digits: 1, phase: 'load', range: [0, 30], behind: 2, less: ['top.depth', 17] },
   ] },
   { id: 'wall', label: '前脚の壁', depth: false, values: [
     { key: 'knee', label: '打つ瞬間の前ひざの角度', unit: '°', digits: 0, phase: 'contact', range: [120, 180], less: ['wall.knee', 20] },
     { key: 'drift', label: '着地後の腰の流れ', unit: '%', digits: 1, phase: 'contact', range: [-5, 20], still: true, more: ['wall.drift', 6], less: ['wall.back', 8] },
   ] },
   { id: 'grip', label: 'グリップ軌道', depth: true, values: [
-    { key: 'away', label: '体から手元までの最大距離', unit: '%', digits: 1, phase: 'contact', range: [0, 50], behind: 2, more: ['grip.away', 18] },
+    { key: 'away', label: '体から手元までの最小距離', unit: '%', digits: 1, phase: 'contact', range: [0, 50], behind: 2, more: ['grip.away', 18] },
     { key: 'detour', label: 'トップから打つまでの遠回り', unit: '%', digits: 0, phase: 'contact', range: [0, 50], behind: Infinity, more: ['grip.detour', 12] },
   ] },
   { id: 'open', label: '体の開き', depth: true, values: [
     { key: 'chest', label: '構えから着地までの胸の開き', unit: '°', digits: 0, phase: 'stride', range: [-20, 50], more: ['open.chest', 32] },
     { key: 'order', label: '腰が胸より先に回る時間', unit: '秒', digits: 2, phase: 'stride', range: [-0.1, 0.1], less: ['open.order', 0.09] },
-    { key: 'turned', label: '振り終わりまでの胸の回転', unit: '°', digits: 0, phase: 'follow', range: [0, 120], behind: 2, less: ['open.turn', 110] },
+    { key: 'turned', label: '振り終わりまでの胸の回転', unit: '°', digits: 0, phase: 'follow', range: [0, 180], behind: 2, less: ['open.turn', 110] },
   ] },
   { id: 'tempo', label: 'テンポと軸', depth: false, values: [
     { key: 'time', label: 'トップから打つまで', unit: '秒', digits: 2, phase: 'load', range: [0, 0.4], timed: 1, more: ['tempo.slow', 0.12] },

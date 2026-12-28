@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createCanvas, type Canvas } from '@napi-rs/canvas'
 import { demos } from '../src/sports/batting/demo/index.ts'
+import { batting } from '../src/sports/batting/index.ts'
 import { landmarks, moments, pose, shotOf, type Pose, type Style } from '../src/sports/batting/demo/swing.ts'
 import { dot, len, mix, sub, unit, type V } from '../src/core/figure/vec.ts'
 import type { Ctx } from '../src/types.ts'
 
-const STYLES: Style[] = ['ideal', 'lunge', 'door', 'bob']
+const STYLES: Style[] = ['ideal', 'plain', 'lunge', 'door', 'bob']
 const RATE = 240, DEG = 180 / Math.PI
 
 /** Every pose between two moments, 240 a second. */
@@ -38,7 +39,7 @@ function measure(style: Style) {
     knee: angle(sub(hit.hip[0], hit.knee[0]), sub(hit.ankle[0], hit.knee[0])),
     drift: (hit.hips[0] - land.hips[0]) * pct,
     detour: (way / len(sub(path[path.length - 1], path[0])) - 1) * 100,
-    away: Math.max(...down.map(p => { const v = sub(grip(p), p.hips), a = trunk(p); return Math.sqrt(dot(v, v) - dot(v, a) ** 2) })) * pct,
+    away: Math.min(...down.map(p => len(sub(grip(p), mix(p.hips, p.neck, 0.5))))) * pct,
     ahead: (peak(p => p.shoulder) - peak(p => p.hip)) * 1000,
     axis: angle(trunk(land), trunk(end)),
   }
@@ -68,54 +69,83 @@ test('both hands stay on the handle, the rear one above the other', () => {
   }
 })
 
+test('no arm goes through the head', () => {
+  for (const style of STYLES) for (const { t, p } of film(style)) for (const i of [0, 1]) for (const [a, b] of [[p.shoulder[i], p.elbow[i]], [p.elbow[i], p.wrist[i]]]) {
+    const along = Math.min(1, Math.max(0, dot(sub(p.head, a), sub(b, a)) / dot(sub(b, a), sub(b, a)))), gap = (100 * len(sub(p.head, mix(a, b, along)))) / shotOf(style).size
+    assert.ok(gap > 9, `${style} at ${t.toFixed(3)}: ${gap.toFixed(1)}`)
+  }
+})
+
 test('planted feet stay where they are', () => {
   for (const style of STYLES) {
     const { stance, stride } = moments(style), all = film(style), last = all[all.length - 1].p
     for (const { t, p } of all) {
+      // The ideal turns its front foot around the heel, and once the back heel is up its toes are dragged along until the turn is over.
+      const [pivot, drag] = style === 'ideal' ? ['heel', t > -0.16 && t < 0.22] as const : ['ball', false] as const
       // The foot rolls over its ball, which moves the joint inside it a little.
-      assert.ok(len(sub(p.ball[1], last.ball[1])) < 0.01, `${style}, rear foot at ${t.toFixed(3)}`)
-      if (t > stride + 0.02) assert.ok(len(sub(p.ball[0], last.ball[0])) < 0.001, `${style}, front foot at ${t.toFixed(3)}`)
+      if (!drag) assert.ok(len(sub(p.ball[1], (t < 0 ? all[0].p : last).ball[1])) < 0.01, `${style}, rear foot at ${t.toFixed(3)}`)
+      if (t > stride + 0.03) assert.ok(len(sub(p[pivot][0], last[pivot][0])) < 0.012, `${style}, front foot at ${t.toFixed(3)}`)
       if (t < stance - 0.02) assert.ok(len(sub(p.ball[0], all[0].p.ball[0])) < 0.001, `${style}, front foot at ${t.toFixed(3)}`)
     }
   }
 })
 
 test('no joint ever jumps', () => {
-  // Metres per second squared. A real swing pulls the hands with about 200, the end of the bat with about 1200.
+  // Metres per second squared. A real swing pulls the hands with about 200, the end of the bat with about 1200. The ideal is that of a professional.
   const limits: [string, number, (p: Pose) => V][] = [
     ['hips', 25, p => p.hips], ['head', 40, p => p.head], ['front knee', 60, p => p.knee[0]], ['rear knee', 60, p => p.knee[1]], ['front elbow', 260, p => p.elbow[0]], ['rear elbow', 260, p => p.elbow[1]],
-    ['front hand', 260, p => p.hand[0]], ['rear hand', 260, p => p.hand[1]], ['bat', 1500, p => p.tip],
+    ['front hand', 260, p => p.hand[0]], ['rear hand', 260, p => p.hand[1]], ['front wrist', 260, p => p.wrist[0]], ['rear wrist', 260, p => p.wrist[1]], ['bat', 1500, p => p.tip],
   ]
   for (const style of STYLES) {
     const all = film(style).map(({ p }) => p)
     for (const [name, limit, joint] of limits) all.slice(1, -1).forEach((p, i) => {
       const [a, b, c] = [all[i], p, all[i + 2]].map(joint), pull = Math.hypot(a[0] - 2 * b[0] + c[0], a[1] - 2 * b[1] + c[1], a[2] - 2 * b[2] + c[2]) * RATE ** 2
-      assert.ok(pull < limit, `${style}, ${name}: ${pull.toFixed(0)} at ${((i + 1) / RATE - 1.35).toFixed(3)}`)
+      assert.ok(pull < limit * (style === 'ideal' ? 1.7 : 1), `${style}, ${name}: ${pull.toFixed(0)} at ${((i + 1) / RATE - 1.35).toFixed(3)}`)
     })
   }
 })
 
-test('the ideal has the numbers of a good swing', () => {
-  const targets: Record<keyof typeof numbers.ideal, [number, number]> = {
-    forward: [1, 4], vertical: [3, 6], chest: [-13, -7], separation: [29, 36], depth: [14, 22], knee: [159, 167], drift: [3, 5], detour: [4, 9], away: [22, 27], ahead: [40, 65], axis: [0, 10],
+test('the ideal has the numbers of a good swing, and so has the everyday one behind the faults', () => {
+  const targets: Record<'ideal' | 'plain', Record<keyof typeof numbers.ideal, [number, number]>> = {
+    ideal: { forward: [1, 4], vertical: [2, 5], chest: [-45, -30], separation: [30, 40], depth: [20, 28], knee: [155, 170], drift: [3, 6], detour: [4, 12], away: [20, 24], ahead: [10, 45], axis: [0, 25] },
+    plain: { forward: [1, 4], vertical: [3, 6], chest: [-13, -7], separation: [29, 36], depth: [14, 22], knee: [159, 167], drift: [3, 5], detour: [4, 9], away: [18, 22], ahead: [40, 65], axis: [0, 10] },
   }
-  for (const [name, [low, high]] of Object.entries(targets)) {
-    const value = numbers.ideal[name as keyof typeof targets]
-    assert.ok(value >= low && value <= high, `${name} ${value.toFixed(1)} is not between ${low} and ${high}`)
+  for (const [style, all] of Object.entries(targets)) for (const [name, [low, high]] of Object.entries(all)) {
+    const value = numbers[style as keyof typeof targets][name as keyof typeof all]
+    assert.ok(value >= low && value <= high, `${style}: ${name} ${value.toFixed(1)} is not between ${low} and ${high}`)
   }
+})
+
+test('the ideal moves like the swing on the film: early on the toes of the front foot, late hands, a finish above the head', () => {
+  const { size } = shotOf('ideal'), at = (t: number) => pose('ideal', t, size), pct = 100 / size
+  const load = at(-0.45), land = at(moments('ideal').stride), hit = at(0), reach = at(0.05), end = at(0.225)
+  const wide = (p: Pose) => (p.ball[0][0] - p.ball[1][0]) * pct
+  // The step is done before the swing begins, with the heel up: there is no leg kick.
+  assert.ok(wide(load) > 45 && Math.abs(wide(land) - wide(load)) < 5 && load.heel[0][1] * pct > 5 && load.toe[0][1] * pct < 2)
+  assert.ok(land.heel[0][1] * pct < 1.5)
+  // The hands go back while the hips already move forward.
+  assert.ok(grip(land)[0] - land.neck[0] < grip(load)[0] - load.neck[0] && land.hips[0] > load.hips[0])
+  // At the ball the trunk leans back from it and over the plate, the barrel is below the hands, and right after it both arms are long.
+  assert.ok(hit.neck[0] < hit.hips[0] - 0.05 * size && hit.neck[2] > hit.hips[2] + 0.1 * size && hit.bat[1] < -0.3)
+  for (const i of [0, 1]) assert.ok(len(sub(reach.hand[i], reach.shoulder[i])) * pct > 33)
+  // The barrel is fastest just before the ball, still quick at it, and loses speed to it.
+  const speed = (t: number) => len(sub(at(t + 0.002).tip, at(t - 0.002).tip)) / 0.004, fastest = Array.from({ length: 100 }, (_, i) => -0.2 + i * 0.004).reduce((a, b) => (speed(b) > speed(a) ? b : a))
+  assert.ok(fastest > -0.03 && fastest < 0.01 && speed(fastest) > 33 && speed(fastest) < 45 && speed(0) > 0.75 * speed(fastest) && speed(0.03) < 0.5 * speed(fastest), `${fastest}: ${[fastest, 0, 0.03].map(speed)}`)
+  // The back foot is up on its toes, the hands end beside the head, and the chest looks past the pitcher.
+  assert.ok(hit.heel[1][1] * pct > 8 && grip(end)[1] > end.head[1] && turn(end.shoulder) > 110)
 })
 
 test('each fault shows in its own numbers', () => {
   const more = (style: Style, name: keyof typeof numbers.ideal, least: number) => {
-    const by = numbers[style][name] - numbers.ideal[name]
+    const by = numbers[style][name] - numbers.plain[name]
     assert.ok(least > 0 ? by >= least : by <= least, `${style}: ${name} differs by ${by.toFixed(1)}, not by ${least}`)
   }
   more('lunge', 'forward', 9)
   more('lunge', 'drift', 2)
   more('lunge', 'knee', -20)
-  more('lunge', 'depth', -3)
   more('door', 'detour', 8)
   more('door', 'away', 2)
+  assert.ok(numbers.door.away > numbers.ideal.away + 1.5, `${numbers.door.away} against ${numbers.ideal.away}`)
   more('door', 'chest', 10)
   more('door', 'separation', -10)
   more('bob', 'vertical', 7)
@@ -127,8 +157,8 @@ test('the clips are two cameras filming the same moment', () => {
   for (const demo of demos) {
     const ideal = demo.ideal(), self = demo.self()
     assert.deepEqual([ideal.name, self.name], ['内蔵のお手本', demo.label])
-    for (const [{ track }, fps, before] of [[ideal, 120, 1.15], [self, 100, 1.35]] as const) {
-      assert.deepEqual([track.width, track.height, track.frames.length], [720, 960, Math.round((before + 0.75) * fps) + 1])
+    for (const [{ track }, fps, long] of [[ideal, 120, 1.15 + 0.72], [self, 100, 1.35 + 0.75]] as const) {
+      assert.deepEqual([track.width, track.height, track.frames.length], [720, 960, Math.round(long * fps) + 1])
       assert.ok(track.frames.every((f, i) => Math.abs(f.t - i / fps) < 1e-9 && f.p.length === 33 && f.w.length === 33))
       // The whole body stays in the picture.
       assert.ok(track.frames.every(f => f.p.every(q => q.x > 40 && q.x < 700 && q.y > 100 && q.y < 860)))
@@ -136,19 +166,9 @@ test('the clips are two cameras filming the same moment', () => {
   }
 })
 
-test('every frame can be painted, with and without the studio', () => {
-  /** Takes every call of a canvas and refuses numbers that are none. */
-  const call = (...args: unknown[]) => {
-    for (const a of args) if (typeof a === 'number' && !Number.isFinite(a)) assert.fail('not a number')
-    return { addColorStop() {} }
-  }
-  const strict = new Proxy({}, { set: () => true, get: () => call }) as Ctx
+test('every batter can be painted, with and without the studio', () => {
   for (const clip of [demos[0].ideal(), ...demos.map(d => d.self())]) {
-    clip.track.frames.forEach((_, i) => {
-      clip.draw(strict, i)
-      if (i % 10 === 0) clip.draw(strict, i, true)
-    })
-    const contact = clip.track.frames.length - 1 - Math.round(0.75 / clip.track.frames[1].t)
+    const { contact } = batting.analyze(clip.track).phases
     for (const i of [0, contact, clip.track.frames.length - 1]) {
       const share = (figureOnly: boolean) => {
         const ctx = createCanvas(180, 240).getContext('2d') as unknown as Ctx

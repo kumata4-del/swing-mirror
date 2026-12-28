@@ -16,7 +16,11 @@ async function write(clip: Clip, file: string, size: number, mirrored: boolean, 
   const total = before + frames[frames.length - 1].t - frames[0].t + after
   for (let n = 0, drawn = -1; n / fps < total; n++) {
     const i = frameAt(clip.track, 0, n / fps - before)
-    if (i !== drawn) clip.draw(ctx as unknown as Ctx, (drawn = i))
+    if (i !== drawn) {
+      // A picture not waited for is painted coarse, as if it were moving.
+      await clip.load(i)
+      clip.draw(ctx as unknown as Ctx, (drawn = i))
+    }
     if (!ffmpeg.stdin.write(canvas.data())) await once(ffmpeg.stdin, 'drain')
   }
   ffmpeg.stdin.end()
@@ -28,5 +32,6 @@ const [folder, id] = process.argv.slice(2)
 const [first] = sports.find(s => s.id === id)!.demos
 await Promise.all([
   write(first.ideal(), join(folder, 'ideal.mp4'), 1, false, 60, 0.4, 0.3, ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20']),
-  write(first.self(), join(folder, `${first.id}.webm`), 0.5, true, 30, 1.2, 0.8, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0']),
+  // At half the size the pose model now and then takes the front of the drawn athlete for the back, and Chrome cannot read VP9 with an odd width.
+  write(first.self(), join(folder, `${first.id}.webm`), 0.8, true, 30, 1.2, 0.8, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-crf', '30', '-b:v', '0']),
 ])

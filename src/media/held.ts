@@ -221,13 +221,22 @@ export async function findHeld(shots: Shots, track: Track, { phases, facing: { d
     // It starts where it passes the hands.
     return { from: at(-ox[k] * ux - oy[k] * uy), tip: at(length[k]) }
   })
+  const long = lines.map(l => dist(l.from, l.tip))
+  // A tool that turns through its full length does so gently. Longer for one frame alone, it runs on along the edge of something behind it.
+  for (let k = from; k <= to; k++) if (long[k] > Math.max(long[k - 1], long[k + 1]) + 0.08 * scale) sure[k] = false
   // Before and after the movement the hands may hang or hide, and others come near: what is longer there than it ever was is one of them. Hands that part once it was lost from sight have let go: a batter may also finish with one.
-  const long = lines.map(l => dist(l.from, l.tip)), most = 1.05 * Math.max(...long.filter((_, k) => sure[k] && k >= from && k <= to))
+  const most = 1.05 * Math.max(...long.filter((_, k) => sure[k] && k >= from && k <= to))
   const gone = (k: number) => sure.slice(to + 1, k).includes(false) && dist(frames[k].p[LM.leftWrist], frames[k].p[LM.leftWrist + 1]) > 0.08 * scale
   // In front of the body it cannot be told from the edge of a helmet or a belt.
   const hidden = (k: number) => {
     const { from: a, tip: b } = lines[k], on = Array.from({ length: 20 }, (_, i) => small({ x: a.x + (i / 19) * (b.x - a.x), y: a.y + (i / 19) * (b.y - a.y) })).filter(q => bodies[k][Math.round(q.y) * w + Math.round(q.x)] === 2)
     return k > to && on.length > 4
   }
-  return lines.map((l, k) => ({ ...l, sure: sure[k] && ((k >= from && k <= to) || (long[k] <= most && !gone(k) && !hidden(k))) }))
+  const own = sure.map((yes, k) => yes && ((k >= from && k <= to) || (long[k] <= most && !gone(k) && !hidden(k))))
+  // What shows up long after it was lost from sight is something else.
+  for (let k = to + 1, last = t[to]; k < count; k++) {
+    own[k] &&= t[k] - last < 0.2
+    if (own[k]) last = t[k]
+  }
+  return lines.map((l, k) => ({ ...l, sure: own[k] }))
 }

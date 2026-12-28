@@ -36,23 +36,11 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
   const shares: [Shot, number][] = [[a, Math.min(1, 2 - 2 * o.mix)], [b, Math.min(1, 2 * o.mix)]]
   const both = Math.min(shares[0][1], shares[1][1])
   stage(ctx, box)
-  if (o.layers.picture) pictures(ctx, box, a, b, o.mix)
-
-  const fill = (color: string, share: number) => {
-    ctx.fillStyle = color
-    ctx.globalAlpha = share * (o.layers.picture ? 0.35 : 0.75)
-    ctx.fill()
-  }
-  for (const [s, share] of shares) {
-    silhouette(ctx, s)
-    fill(COLOR[s.side.role], share)
-  }
-  ctx.save()
-  ctx.clip()
-  silhouette(ctx, a)
-  // Over teal and orange together this comes out as a plain light grey.
-  fill('#b9cbdd', both)
-  ctx.restore()
+  const solid = o.layers.picture && shares.some(([s]) => s.side.clip.solid)
+  if (solid) bodies(ctx, box, shares, o.mix)
+  else if (o.layers.picture) pictures(ctx, box, a, b, o.mix)
+  // Flat shapes would hide the relief of a solid body, which has its colour already.
+  if (!solid) shapes(ctx, shares, both, o.layers.picture ? 0.35 : 0.75)
 
   ctx.globalAlpha = 1
   if (o.layers.headLine) headLine(ctx, box, place(a, head(frameOf(a))))
@@ -74,25 +62,71 @@ export function drawOverlay(ctx: Ctx, box: Box, ideal: Side, self: Side, ii: num
   ctx.restore()
 }
 
+/** Both bodies as flat shapes in their colours. */
+function shapes(ctx: Ctx, shares: [Shot, number][], both: number, strength: number) {
+  const fill = (color: string, share: number) => {
+    ctx.fillStyle = color
+    ctx.globalAlpha = share * strength
+    ctx.fill()
+  }
+  for (const [s, share] of shares) {
+    silhouette(ctx, s)
+    fill(COLOR[s.side.role], share)
+  }
+  ctx.save()
+  ctx.clip()
+  silhouette(ctx, shares[0][0])
+  // Over teal and orange together this comes out as a plain light grey.
+  fill('#b9cbdd', both)
+  ctx.restore()
+}
+
 let spare: HTMLCanvasElement | undefined
 
-/** Mixes both pictures. The athlete's is finished on a second canvas first: a figure drawn from many shapes cannot be blended shape by shape. */
-function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
+/** Lays a picture over the others as one: a figure drawn from many shapes cannot be blended shape by shape. */
+function lay(ctx: Ctx, share: number, paint: (second: Ctx) => void) {
   const { canvas } = ctx, { width, height } = canvas
   // The canvas for Node cannot be cloned, only constructed.
   spare ??= (canvas.cloneNode?.() ?? Reflect.construct(canvas.constructor, [width, height])) as HTMLCanvasElement
   if (spare.width !== width || spare.height !== height) Object.assign(spare, { width, height })
   const second = spare.getContext('2d')!
+  second.resetTransform()
+  second.clearRect(0, 0, width, height)
+  second.save()
   second.setTransform(ctx.getTransform())
-  stage(second, box)
-  picture(ctx, ideal, true)
-  picture(second, self, true)
+  paint(second)
   second.restore()
   ctx.save()
   ctx.resetTransform()
-  ctx.globalAlpha = mix
+  ctx.globalAlpha = share
   ctx.drawImage(spare, 0, 0)
   ctx.restore()
+}
+
+/** Mixes both pictures. */
+function pictures(ctx: Ctx, box: Box, ideal: Shot, self: Shot, mix: number) {
+  picture(ctx, ideal, true)
+  lay(ctx, mix, second => {
+    stage(second, box)
+    picture(second, self, true)
+    second.restore()
+  })
+}
+
+/** How much of its colour a solid body takes on, so that two of them are told apart. */
+const TINT = 0.3
+
+/** A solid body has no background: it lies over the video of the other one, or over the other body, and lets it shine through. */
+function bodies(ctx: Ctx, box: Box, shares: [Shot, number][], mix: number) {
+  const [under, over] = shares[0][0].side.clip.solid && !shares[1][0].side.clip.solid ? [shares[1], shares[0]] : shares
+  for (const [s, share] of [under, [over[0], over[0].side.role === 'ideal' ? 1 - mix : mix]] as const) if (share) lay(ctx, share, second => {
+    picture(second, s, true)
+    if (!s.side.clip.solid) return
+    second.globalCompositeOperation = 'source-atop'
+    second.globalAlpha = TINT
+    second.fillStyle = COLOR[s.side.role]
+    second.fillRect(box.x, box.y, box.w, box.h)
+  })
 }
 
 /** All frames from the first phase to the last. */

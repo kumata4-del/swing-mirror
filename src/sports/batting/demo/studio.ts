@@ -32,7 +32,7 @@ export function drawStudio(ctx: Ctx, shot: Shot) {
 }
 
 /** Leaving speed in metres per second and angle in degrees: a bad swing does not send a line drive. */
-const HIT: Record<Style, [number, number]> = { ideal: [43, 17], lunge: [30, -9], door: [27, 34], bob: [28, 47] }
+const HIT: Record<Style, [number, number]> = { ideal: [43, 17], plain: [43, 17], lunge: [30, -9], door: [27, 34], bob: [28, 47] }
 
 /** The ball on its way in from the pitcher and out again, with a short streak. */
 export function drawBall(ctx: Ctx, shot: Shot, style: Style, t: number) {
